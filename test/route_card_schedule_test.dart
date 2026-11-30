@@ -51,9 +51,9 @@ void main() {
     expect(s.when, 'Today only · then Sonia');
   });
 
-  test('a one-day booking on a route nobody else drives ends with no driver', () {
+  test('a one-day booking on a route nobody else drives is just today', () {
     final rows = [row('Ana', DateTime(2026, 11, 30), oneDay: true, start: '06:00')];
-    expect(RouteCardSchedule.of(rows, now).when, 'Today only · then no driver');
+    expect(RouteCardSchedule.of(rows, now).when, 'Today only');
   });
 
   test('the day after a one-day booking, the route is unassigned again', () {
@@ -72,30 +72,38 @@ void main() {
     expect(s.when, 'Every day · Ana from Mon 7 Dec');
   });
 
-  test('a route taken off its driver later says no driver from then', () {
+  test('a route taken off its driver later says their last run', () {
     final s = RouteCardSchedule.of([
       row('Sonia', DateTime(2026, 11, 1)),
       row(null, DateTime(2026, 12, 2)),
     ], now);
-    expect(s.when, 'Every day · no driver from Wed 2 Dec');
+    expect(s.when, 'Every day · last run Tomorrow');
   });
 
-  test('no driver today, but one later this fortnight', () {
+  test('nobody today: the next run with a driver, not a warning', () {
     final s = RouteCardSchedule.of([
       row('Sonia', DateTime(2026, 11, 1), start: '21:00', end: '23:30', weekdays: [2]),
     ], now);
-    expect(s.who, 'No driver today');
-    expect(s.when, 'Next: Sonia, Tomorrow · 9:00 pm - 11:30 pm');
-    expect(s.assigned, isFalse);
+    expect(s.who, 'Sonia · 9:00 pm - 11:30 pm');
+    expect(s.when, 'Tue · next run Tomorrow');
+    expect(s.assigned, isTrue);
   });
 
-  test('a day the route does not run says so', () {
+  test('a one-off booked later shows its day', () {
+    final s = RouteCardSchedule.of([
+      row('Sonia', DateTime(2026, 12, 4), start: '20:00', end: '23:59', oneDay: true),
+    ], now);
+    expect(s.who, 'Sonia · 8:00 pm - 11:59 pm');
+    expect(s.when, 'Fri 4 Dec only');
+  });
+
+  test('a day the route does not run shows the next one', () {
     final s = RouteCardSchedule.of([
       row('Sonia', DateTime(2026, 11, 1), weekdays: [6, 7]),
       row(null, DateTime(2026, 11, 1), weekdays: [1, 2, 3, 4, 5], off: true),
     ], now);
-    expect(s.who, 'Not running today');
-    expect(s.when, 'Next: Sonia, Sat 5 Dec');
+    expect(s.who, 'Sonia');
+    expect(s.when, 'Weekends · next run Sat 5 Dec');
   });
 
   test('nobody at all', () {

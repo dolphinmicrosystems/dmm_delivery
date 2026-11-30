@@ -121,8 +121,9 @@ RouteMapScreen         → circuits/{roundKey} → delivery_run/{latest} (stream
                          the backend's refresh-run redraws the road and re-times the route
 OwnerRoutesScreen      → circuits/{roundKey}, most recently updated first → RouteMapScreen;
                          long-press a card to rename (round/round_source) or delete
-                         each card: today's driver and full window, plus which days and the next
-                         change ("Weekdays · Ana from Mon 7 Dec", "Today only · then Sonia");
+                         each card: today's driver and full window (or, with nobody today, the next run
+                         that has a driver - a route needn't run every day), plus which days and the next
+                         change ("Weekdays · Ana from Mon 7 Dec", "Fri 4 Dec only");
                          RouteCardSchedule, tested; the card redraws at midnight
 RunsScreen             → delivery_run (owner_uid, status == sequenced) + circuits + route_assignments +
                          driver_invitations → RunListing cards in Upcoming / Today / Past tabs
@@ -714,7 +715,8 @@ regular rows by `appliesOn`, so each weekday follows its own latest row ("Sonia 
 Sonia the weekdays), mirroring the backend's `domain/route_assignment.py`. Every sheet save goes through `saveChoice`.
 
 **Scheduled days show before their run sheet** (`SchedulePlan`, `lib/models/schedule_plan.dart`, tested): every route
-on every day it runs for the next 14 days, minus days that already have a sheet. The owner's Runs tab lists them in
+on every day it has a driver for the next 14 days (a day nobody drives isn't a run), minus days that already have a
+sheet. The owner's Runs tab lists them in
 Today/Upcoming beside real runs, in date order ("Scheduled", tap to change that day). The driver's tabs and Home use
 them as bookings (`DriverSchedule.build`), so "every day" reads as days; handovers and covers further out than 14 days
 still come from `routesFor`.

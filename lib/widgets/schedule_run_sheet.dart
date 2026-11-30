@@ -87,6 +87,22 @@ Future<ScheduleChoice?> showScheduleRunSheet(
   );
 }
 
+/// The row "Remove X from this route" writes: from today when the owner left
+/// the day alone, because the driver it names is today's (a one-day booking
+/// beats any row from tomorrow, so "from tomorrow" would leave them on it).
+/// A day the owner picked, or "this day only", is taken as chosen.
+@visibleForTesting
+({DateTime date, bool oneDay}) removalDay({
+  required RouteAssignment current,
+  required DateTime chosenDate,
+  required bool dateChosen,
+  required bool oneDay,
+  required DateTime now,
+}) {
+  if (dateChosen || oneDay) return (date: chosenDate, oneDay: oneDay);
+  return (date: DateTime(now.year, now.month, now.day), oneDay: current.oneDay);
+}
+
 /// How long a route takes, from its latest run's estimate
 /// (`delivery_run.estimated_total_s`, road times where the backend had them).
 /// Read once per route per app session.
@@ -134,6 +150,12 @@ class _ScheduleRunSheet extends StatefulWidget {
 
 class _ScheduleRunSheetState extends State<_ScheduleRunSheet> {
   late DateTime _date = _initialDate();
+
+  /// The owner picked the day themselves (rather than the sheet's default).
+  bool _dateChosen = false;
+
+  /// Set once the current driver is pre-selected, so a deselect sticks.
+  bool _preselected = false;
   late String? _startTime = widget.current?.startTime;
 
   /// What the owner chose for the finish; null until they do, while it
@@ -230,7 +252,12 @@ class _ScheduleRunSheetState extends State<_ScheduleRunSheet> {
       firstDate: today,
       lastDate: today.add(const Duration(days: 365)),
     );
-    if (picked != null && mounted) setState(() => _date = picked);
+    if (picked != null && mounted) {
+      setState(() {
+        _date = picked;
+        _dateChosen = true;
+      });
+    }
   }
 
   Future<void> _pickTime() async {
@@ -263,16 +290,33 @@ class _ScheduleRunSheetState extends State<_ScheduleRunSheet> {
   bool get _fixedDriver => widget.fixedDriver != null;
   bool get _ready => _roundKey != null && _driver != null && !_startPassed;
 
+  ({DateTime date, bool oneDay}) get _removal => removalDay(
+    current: widget.current!,
+    chosenDate: _date,
+    dateChosen: _dateChosen,
+    oneDay: _oneDay,
+    now: DateTime.now(),
+  );
+
+  /// "Remove Sonia from this route" when it takes effect today, else the day.
+  String _removalLabel(String name) {
+    final removal = _removal;
+    final today = removal.date == _today();
+    if (removal.oneDay) return today ? 'No driver today' : 'No driver on ${_dayName(removal.date)}';
+    return today ? 'Remove $name from this route' : 'Remove $name from ${_dayName(removal.date)}';
+  }
+
   void _submit({bool remove = false}) {
+    final removal = remove ? _removal : null;
     Navigator.pop(
       context,
       ScheduleChoice(
         roundKey: _roundKey!,
         driver: remove ? null : _driver,
-        date: _date,
+        date: removal?.date ?? _date,
         startTime: _startTime,
         endTime: _end,
-        oneDay: _oneDay,
+        oneDay: removal?.oneDay ?? _oneDay,
         weekdays: _oneDay || _everyDay ? null : ([..._days]..sort()),
         otherDaysOff: !remove && !_oneDay && !_everyDay && _otherDaysOff ? _otherDays : null,
       ),
@@ -341,7 +385,10 @@ class _ScheduleRunSheetState extends State<_ScheduleRunSheet> {
                 padding: const EdgeInsets.only(top: 8),
                 child: _PastStartWarning(
                   startTime: formatStartTime(_startTime!),
-                  onTomorrow: () => setState(() => _date = _today().add(const Duration(days: 1))),
+                  onTomorrow: () => setState(() {
+                    _date = _today().add(const Duration(days: 1));
+                    _dateChosen = true;
+                  }),
                   onLaterTime: _pickTime,
                 ),
               ),
@@ -355,6 +402,13 @@ class _ScheduleRunSheetState extends State<_ScheduleRunSheet> {
               showSelectedIcon: false,
               onSelectionChanged: (value) => setState(() => _oneDay = value.first),
             ),
+            if (_oneDay) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Only on ${_dayName(_date)}. Tap the date above to pick another day.',
+                style: const TextStyle(fontSize: 12.5, color: AppColors.inkMuted, fontWeight: FontWeight.w600),
+              ),
+            ],
             if (!_oneDay) ...[
               const SizedBox(height: 10),
               _WeekdayPicker(
@@ -408,6 +462,15 @@ class _ScheduleRunSheetState extends State<_ScheduleRunSheet> {
                       selected: _driver?.acceptedUid,
                       currentUid: widget.current?.driverUid,
                       onSelected: (driver) => setState(() => _driver = driver),
+                      // Who drives it now starts ticked, to keep them and
+                      // change only the days or times.
+                      onCurrentFound: (driver) {
+                        if (_preselected || _driver != null) return;
+                        _preselected = true;
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (mounted && _driver == null) setState(() => _driver = driver);
+                        });
+                      },
                     ),
             ),
             if (_roundKey != null) ...[
@@ -432,7 +495,7 @@ class _ScheduleRunSheetState extends State<_ScheduleRunSheet> {
                 onPressed: () => _submit(remove: true),
                 icon: const Icon(Icons.person_remove_outlined, size: 18),
                 label: Text(
-                  _oneDay ? 'No driver on this day' : 'Remove $currentName from this route',
+                  _removalLabel(currentName),
                   overflow: TextOverflow.ellipsis,
                 ),
                 style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
@@ -644,12 +707,16 @@ class _DriverPicker extends StatelessWidget {
     required this.selected,
     required this.currentUid,
     required this.onSelected,
+    required this.onCurrentFound,
   });
 
   final AuthState authState;
   final String? selected;
   final String? currentUid;
   final void Function(DriverInvitation driver) onSelected;
+
+  /// The driver on the route now, once the list has them.
+  final void Function(DriverInvitation driver) onCurrentFound;
 
   @override
   Widget build(BuildContext context) {
@@ -673,6 +740,9 @@ class _DriverPicker extends StatelessWidget {
               style: TextStyle(fontSize: 13, color: AppColors.inkMuted, height: 1.4),
             ),
           );
+        }
+        for (final driver in drivers) {
+          if (driver.acceptedUid == currentUid) onCurrentFound(driver);
         }
         return RadioGroup<String>(
           groupValue: selected,

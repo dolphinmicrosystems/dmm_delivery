@@ -13,8 +13,12 @@ import 'run_time.dart';
 ///   Ana · 5:00 am - 7:30 am
 ///   Today only · then Sonia
 ///
-///   No driver today
-///   Next: Sonia, Tomorrow · 9:00 pm - 11:30 pm
+///   Sonia · 9:00 pm - 11:30 pm
+///   Fri 4 Dec only
+///
+/// A route doesn't have to run every day, so a day with nobody on it is not
+/// a problem to report: the card shows the next run that has a driver, and
+/// says "No driver assigned" only when none is planned in [lookAhead] days.
 ///
 /// Worked out against the clock on every build, from the same rule as every
 /// other screen ([RouteAssignment.activeAt]); a one-day booking stops
@@ -23,13 +27,13 @@ import 'run_time.dart';
 class RouteCardSchedule {
   const RouteCardSchedule({required this.who, this.when, required this.assigned});
 
-  /// The driver and their times today, or why there is nobody.
+  /// The driver and their times for their next run, or "No driver assigned".
   final String who;
 
   /// Which days, and what changes next. Null when there is nothing to add.
   final String? when;
 
-  /// Someone drives it today.
+  /// Someone drives it today or within [lookAhead] days.
   final bool assigned;
 
   /// How far ahead to look for the next driver, or the next change.
@@ -45,27 +49,24 @@ class RouteCardSchedule {
         final day = noonIn(d);
         final next = RouteAssignment.activeAt(rows, day);
         if (next == null || next.isUnassignment) continue;
-        final window = formatWindow(next.startTime, next.endTime);
+        final from = relativeDayLabel(day, now);
+        final days = next.oneDay ? null : weekdaysLabel(next.weekdays?.toSet() ?? const {});
         return RouteCardSchedule(
-          who: active?.off == true ? 'Not running today' : 'No driver today',
-          when: 'Next: ${_name(next)}, ${relativeDayLabel(day, now)}${window == null ? '' : ' · $window'}',
-          assigned: false,
+          who: _who(next),
+          when: days == null ? '$from only' : '$days · next run $from',
+          assigned: true,
         );
       }
-      return RouteCardSchedule(
-        who: active?.off == true ? 'Not running today' : 'No driver assigned',
-        assigned: false,
-      );
+      return const RouteCardSchedule(who: 'No driver assigned', assigned: false);
     }
 
-    final window = formatWindow(active.startTime, active.endTime);
-    final who = '${_name(active)}${window == null ? '' : ' · $window'}';
+    final who = _who(active);
 
     if (active.oneDay) {
       final tomorrow = RouteAssignment.activeAt(rows, noonIn(1));
       final String? then;
       if (tomorrow == null || tomorrow.isUnassignment) {
-        then = tomorrow?.off == true ? 'then not running' : 'then no driver';
+        then = null;
       } else {
         then = tomorrow.driverUid == active.driverUid ? null : 'then ${_name(tomorrow)}';
       }
@@ -80,22 +81,32 @@ class RouteCardSchedule {
     // in force on a day it covers (a handover, or the route taken off them).
     final days = weekdaysLabel(active.weekdays?.toSet() ?? const {});
     final regulars = rows.where((a) => !a.oneDay).toList();
+    var lastRun = noonIn(0);
     for (var d = 1; d <= lookAhead; d++) {
       final day = noonIn(d);
       if (!active.appliesOn(day)) continue;
       final next = RouteAssignment.activeAt(regulars, day);
-      if (identical(next, active)) continue;
+      if (identical(next, active)) {
+        lastRun = day;
+        continue;
+      }
       if (next != null && !next.isUnassignment && next.driverUid == active.driverUid) continue;
-      final whoNext = next == null || next.isUnassignment
-          ? (next?.off == true ? 'not running' : 'no driver')
-          : _name(next);
+      // Handed over, or taken off them: say who takes it, or when theirs ends.
       return RouteCardSchedule(
         who: who,
-        when: '$days · $whoNext from ${relativeDayLabel(day, now)}',
+        when: next == null || next.isUnassignment
+            ? '$days · last run ${relativeDayLabel(lastRun, now)}'
+            : '$days · ${_name(next)} from ${relativeDayLabel(day, now)}',
         assigned: true,
       );
     }
     return RouteCardSchedule(who: who, when: days, assigned: true);
+  }
+
+  /// "Sonia · 8:00 pm - 10:45 pm".
+  static String _who(RouteAssignment a) {
+    final window = formatWindow(a.startTime, a.endTime);
+    return '${_name(a)}${window == null ? '' : ' · $window'}';
   }
 
   static String _name(RouteAssignment a) => a.driverName ?? 'Assigned';

@@ -37,7 +37,8 @@ class PlannedRun {
 ///
 /// Read off `route_assignments` through [RouteAssignment.activeAt] at
 /// midday, the same rule as the backend. Left out: days the route doesn't
-/// run (`off`), routes nobody has ever scheduled, and days that already
+/// run (`off`), days nobody drives it (a route doesn't have to run every
+/// day, so those aren't runs, nor a warning), and days that already
 /// have a run sheet ([hasSheet], "roundKey|yyyy-mm-dd" - see [key]) - those
 /// show as the real run instead.
 ///
@@ -68,7 +69,7 @@ class SchedulePlan {
           assignmentsByRoute[roundKey] ?? const [],
           DateTime(day.year, day.month, day.day, 12),
         );
-        if (active == null || active.off) continue;
+        if (active == null || active.isUnassignment) continue;
         planned.add(
           PlannedRun(
             roundKey: roundKey,

@@ -63,16 +63,27 @@ void main() {
   });
 
   test(
-    "a day with its run sheet uploaded shows as the run, not the plan; a day nobody drives still shows",
+    "a day with its run sheet uploaded shows as the run, not the plan; a day nobody drives isn't a run",
     () {
       final runs = plan(
         [row('sonia', DateTime(2026, 9, 1)), row(null, DateTime(2026, 10, 19), oneDay: true)],
         hasSheet: {SchedulePlan.key('run3', DateTime(2026, 10, 16))},
       );
       expect(runs.first.day.day, 17);
-      expect(runs.firstWhere((r) => r.day.day == 19).hasDriver, isFalse);
+      expect([for (final r in runs) r.day.day], [17, 18, 20, 21, 22]);
     },
   );
+
+  test('a route taken off everyone plans nothing, rather than "No driver" every day', () {
+    expect(plan([row('sonia', DateTime(2026, 9, 1)), row(null, DateTime(2026, 10, 1))]), isEmpty);
+  });
+
+  test('a driver later in the window: only their days are runs', () {
+    final runs = plan([row(null, DateTime(2026, 9, 1)), row('ana', DateTime(2026, 10, 19))]);
+    expect([for (final r in runs) (r.day.day, r.driverUid)], [
+      (19, 'ana'), (20, 'ana'), (21, 'ana'), (22, 'ana'),
+    ]);
+  });
 
   test('a route nobody ever scheduled plans nothing', () {
     expect(plan([]), isEmpty);
