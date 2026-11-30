@@ -121,6 +121,9 @@ RouteMapScreen         → circuits/{roundKey} → delivery_run/{latest} (stream
                          the backend's refresh-run redraws the road and re-times the route
 OwnerRoutesScreen      → circuits/{roundKey}, most recently updated first → RouteMapScreen;
                          long-press a card to rename (round/round_source) or delete
+                         each card: today's driver and full window, plus which days and the next
+                         change ("Weekdays · Ana from Mon 7 Dec", "Today only · then Sonia");
+                         RouteCardSchedule, tested; the card redraws at midnight
 RunsScreen             → delivery_run (owner_uid, status == sequenced) + circuits + route_assignments +
                          driver_invitations → RunListing cards in Upcoming / Today / Past tabs
 RunDetailScreen        → one delivery_run + its stops, streamed: map with delivered stops ticked, progress
@@ -369,6 +372,11 @@ markers itself via `flutter_map`; every map draws `BasemapLayer` (see Basemaps b
   same call with `action: restore`, and it is the *only* way back — a removed driver cannot sign in to
   ask. Worst case they keep working for up to an hour, the remaining life of the ID token in their
   hand; the confirm dialog says so rather than promising instant.
+- **A driver who is still scheduled can't be removed.** Remove first runs `DriverRemoval.routesInTheWay`
+  (`lib/models/driver_removal.dart`, tested; the same rule as their page's Schedule, via
+  `RouteAssignment.routesFor`) and, if any route is left, says which and offers their page instead.
+  Otherwise their routes would keep naming someone who can't sign in. The check is in the app only; the
+  `driver-access` function doesn't repeat it.
 - **`user_profiles/{uid}` is placeholder data and client-owned.** Nothing in the delivery pipeline reads
   name/age/gender/phone; the collection exists so an account is more than what Google supplies. Written by
   the client directly for the same reason `stop_instructions.owner_instructions` is — there is nothing for

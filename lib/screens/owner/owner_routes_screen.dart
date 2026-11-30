@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../../models/route_assignment.dart';
+import '../../models/route_card_schedule.dart';
 import '../../models/route_lock.dart';
 import '../../models/route_name.dart';
 import '../../services/route_assigner.dart';
@@ -180,6 +183,33 @@ class _CircuitCardState extends State<_CircuitCard> {
   /// next to the everyday Update action.
   bool _revealActions = false;
 
+  /// Redraws the card just after midnight: a one-day booking ends then, and
+  /// a handover or a weekday route starts, without any document changing to
+  /// trigger a rebuild.
+  Timer? _midnight;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleMidnight();
+  }
+
+  void _scheduleMidnight() {
+    final now = DateTime.now();
+    final next = DateTime(now.year, now.month, now.day + 1, 0, 0, 5);
+    _midnight = Timer(next.difference(now), () {
+      if (!mounted) return;
+      setState(() {});
+      _scheduleMidnight();
+    });
+  }
+
+  @override
+  void dispose() {
+    _midnight?.cancel();
+    super.dispose();
+  }
+
   // Takes no BuildContext: everything after the dialog's await uses
   // State.context guarded by this State's own `mounted`, which is the check
   // the analyzer can actually reason about across the gap.
@@ -316,9 +346,8 @@ class _CircuitCardState extends State<_CircuitCard> {
     // Resolved per build against the clock, because an assignment dated for
     // next Monday becomes the answer on Monday without anything being
     // rewritten - see RouteAssignment.activeAt.
-    final active = RouteAssignment.activeAt(widget.assignments, DateTime.now());
-    final assigned = active != null && !active.isUnassignment;
-    final driverLabel = RouteAssignment.driverLabel(widget.assignments, DateTime.now());
+    final schedule = RouteCardSchedule.of(widget.assignments.toList(), DateTime.now());
+    final assigned = schedule.assigned;
 
     return InkWell(
       onTap: () {
@@ -355,18 +384,23 @@ class _CircuitCardState extends State<_CircuitCard> {
                   const SizedBox(height: 2),
                   Text('$stopCount stops', style: const TextStyle(fontSize: 12, color: AppColors.inkMuted)),
                   const SizedBox(height: 4),
+                  // Wraps rather than cutting off: the finish time is the part the
+                  // owner most needs, and it is the end of the line.
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
-                        assigned ? Icons.person_rounded : Icons.person_outline_rounded,
-                        size: 13,
-                        color: assigned ? AppColors.brand : AppColors.warning,
+                      Padding(
+                        padding: const EdgeInsets.only(top: 1),
+                        child: Icon(
+                          assigned ? Icons.person_rounded : Icons.person_outline_rounded,
+                          size: 13,
+                          color: assigned ? AppColors.brand : AppColors.warning,
+                        ),
                       ),
                       const SizedBox(width: 4),
                       Flexible(
                         child: Text(
-                          driverLabel,
-                          overflow: TextOverflow.ellipsis,
+                          schedule.who,
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
@@ -376,6 +410,25 @@ class _CircuitCardState extends State<_CircuitCard> {
                       ),
                     ],
                   ),
+                  if (schedule.when != null) ...[
+                    const SizedBox(height: 2),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.only(top: 1),
+                          child: Icon(Icons.event_repeat_rounded, size: 13, color: AppColors.inkMuted),
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            schedule.when!,
+                            style: const TextStyle(fontSize: 12, color: AppColors.inkMuted),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),

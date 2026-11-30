@@ -2,6 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../../models/driver_invitation.dart';
+import '../../models/driver_removal.dart';
+import '../../models/route_assignment.dart';
 import '../../models/driver_presence_status.dart';
 import '../../services/driver_access_api.dart';
 import '../../services/driver_inviter.dart';
@@ -556,7 +558,69 @@ class _DriverRowState extends State<_DriverRow> {
     return 'in <1h';
   }
 
+  /// The routes standing in the way of removing this driver; empty if none.
+  ///
+  /// Read once, at the moment of asking, rather than streamed into every row:
+  /// it only matters when someone taps Remove.
+  Future<List<String>> _routesInTheWay() async {
+    final uid = _invitation.acceptedUid;
+    if (uid == null) return const [];
+    final assignments = await widget.authState.routeAssignments().first;
+    final circuits = await FirebaseFirestore.instance
+        .collection('circuits')
+        .where('owner_uid', isEqualTo: widget.authState.ownerUid)
+        .get();
+    return DriverRemoval.routesInTheWay(
+      driverUid: uid,
+      assignments: [for (final doc in assignments.docs) RouteAssignment.fromDoc(doc)],
+      routeNames: {for (final doc in circuits.docs) doc.id: doc.data()['round'] as String? ?? 'Route'},
+      now: DateTime.now(),
+    );
+  }
+
   Future<void> _remove() async {
+    final List<String> blocking;
+    setState(() => _busy = true);
+    try {
+      blocking = await _routesInTheWay();
+    } on FirebaseException catch (error, stack) {
+      AppLog.owner.error('checking routes before removal failed', error, stack, {'code': error.code});
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(DriverInviter.errorMessage(error))));
+      }
+      return;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    if (!mounted) return;
+    if (blocking.isNotEmpty) {
+      AppLog.owner('removal blocked: driver still scheduled', {'routes': blocking.length});
+      final openPage = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          scrollable: true,
+          title: Text('Can\'t remove ${_invitation.displayName} yet'),
+          content: Text(DriverRemoval.blockedMessage(_invitation.displayName, blocking)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Close')),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text('Open ${_invitation.displayName}\'s page'),
+            ),
+          ],
+        ),
+      );
+      if (openPage == true && mounted) {
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => DriverDetailScreen(authState: widget.authState, invitation: _invitation),
+          ),
+        );
+      }
+      return;
+    }
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
