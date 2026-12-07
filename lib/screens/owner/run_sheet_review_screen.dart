@@ -12,6 +12,7 @@ import '../../services/depot_locator.dart';
 import '../../state/auth_state.dart';
 import '../../theme/app_colors.dart';
 import '../../util/app_log.dart';
+import '../../widgets/add_stop_sheet.dart';
 import '../../widgets/delivery_time_card.dart';
 import '../../widgets/primary_button.dart';
 import '../../widgets/route_preview_map.dart';
@@ -328,6 +329,40 @@ class _RunSheetReviewScreenState extends State<RunSheetReviewScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToCard(stopId, index, jumped: true));
   }
 
+  /// The "+": a stop the sheet doesn't have. Unlike a drag or a removal this
+  /// is saved at once - the backend (add-stop) writes it onto the draft run,
+  /// placed against the list as the owner sees it now - and it goes into that
+  /// list at the position it answers with. Confirm then sends it in
+  /// `manual_order` like any other stop when the owner edited the order; if
+  /// they didn't, the order saved with it already matches this list.
+  Future<void> _addStop() async {
+    final runId = _draftRunId;
+    if (runId == null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final added = await showAddStopSheet(context, authState: widget.authState, runId: runId, stops: _stops);
+    if (added == null || !mounted) return;
+
+    final doc = await FirebaseFirestore.instance
+        .collection('delivery_run')
+        .doc(runId)
+        .collection('delivery_stop')
+        .doc(added.stopId)
+        .get();
+    final data = doc.data();
+    final stop = data == null ? null : RunStop.fromData(doc.id, data);
+    if (stop == null || !mounted) return;
+    final at = added.position.clamp(0, _stops.length);
+    setState(() {
+      _stops = [..._stops]..insert(at, stop);
+      // Reset order keeps it too: it is a stop the owner asked for, not a drag.
+      _optimizedOrder = [..._optimizedOrder]..insert(at.clamp(0, _optimizedOrder.length), stop);
+      _highlight = StopHighlight.after(_highlight, stop.id);
+    });
+    AppLog.owner('stop added on review', {'runId': runId, 'position': at});
+    messenger.showSnackBar(SnackBar(content: Text('Added as stop ${at + 1}')));
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToCard(stop.id, at));
+  }
+
   void _showStop(RunStop stop) {
     final runId = _draftRunId;
     if (runId == null) return;
@@ -521,7 +556,24 @@ class _RunSheetReviewScreenState extends State<RunSheetReviewScreen> {
                     onStopTap: (index) => _showStop(_stops[index]),
                   ),
                 ),
-                Expanded(child: _buildList()),
+                Expanded(
+                  child: Stack(
+                    children: [
+                      Positioned.fill(child: _buildList()),
+                      // Over the list rather than the Scaffold's own slot, which
+                      // would sit on the Confirm / Discard bar below.
+                      Positioned(
+                        right: 16,
+                        bottom: 16,
+                        child: FloatingActionButton.extended(
+                          onPressed: _submitting ? null : _addStop,
+                          icon: const Icon(Icons.add_location_alt_rounded),
+                          label: const Text('Add stop'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
                 _buildActions(),
               ],
             ),
@@ -543,7 +595,8 @@ class _RunSheetReviewScreenState extends State<RunSheetReviewScreen> {
 
     return ReorderableListView.builder(
       scrollController: _listController,
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      // Room under the last card for the Add stop button.
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
       // Explicit handles instead of the platform defaults: on a phone the
       // default is long-press-anywhere, which collides with tapping a stop
       // to read its instructions.

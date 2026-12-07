@@ -113,12 +113,21 @@ UploadRunSheetScreen   → PDF to InfraConfig.runSheetsBucket at {roundKey}/{upl
 RunSheetProgressScreen → streams run_sheet_upload/{uploadId}.status
 RunSheetReviewScreen   → reads delivery_run/{runId}/delivery_stop (seq_order), map + drag-reorder
                          + tap-a-pin + remove-a-stop + per-product load-out totals
-                         + editable route name;
+                         + editable route name + "Add stop" (see RouteMapScreen);
                          writes status (+ manual_order, route_name/route_name_source) back
 RouteMapScreen         → circuits/{roundKey} → delivery_run/{latest} (streamed: road path, times) + its
                          stops (excluded ones filtered out). Long-press/handle to drag, ✕ to remove, Undo;
                          saved at once by RouteEditor (seq_order/excluded + order_revision +1), after which
                          the backend's refresh-run redraws the road and re-times the route
+                         "Add stop" (the "+", showAddStopSheet): address, name, phone, instructions, and
+                         Automatic (between its nearest stops) or "I'll choose" (after a stop / first).
+                         StopAdder writes stop_additions/{id}; the backend's add-stop finds the pin
+                         (drivers' drop point, else geocoder), places it and answers. Saved at once, also
+                         on the review screen (inserted at the answered position). It stays on the route
+                         on later uploads until removed. NewStop's limits mirror firestore.rules (tested)
+                         Every edit also writes `last_change` on the run (RouteEditor.runFields, tested):
+                         the backend then tells every driver on the route "Stop removed: Otago Glass" /
+                         "Stop back on" / "Stop added" (nobody assigned, nobody told)
 OwnerRoutesScreen      → circuits/{roundKey}, most recently updated first → RouteMapScreen;
                          long-press a card to rename (round/round_source) or delete
                          each card: today's driver and full window (or, with nobody today, the next run
@@ -165,7 +174,7 @@ run sheet) *and* the stop on that run (`instructions` + `instructions_source: ow
 once and is told (the backend's notify-stop-change). Route renames, stop edits and newly confirmed sheets also
 notify the run's driver from the backend; nothing in the app sends them.
 
-Collections touched from the client: `circuits` (read, delete, and a rename limited to
+Collections touched from the client: `stop_additions` (create a request, read its answer), `circuits` (read, delete, and a rename limited to
 `round`/`round_source`), `delivery_run/{id}/delivery_stop`, `run_sheet_upload`, `driver_invitations`,
 `addresses` (read-only geocode cache), `stop_instructions` (owner override field only — Firestore rules
 allow that one field directly, no function needed), `app_settings/invitations` (invitation TTL), `user_profiles/{uid}` (own profile; owners may read any).

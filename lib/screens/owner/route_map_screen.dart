@@ -9,6 +9,7 @@ import '../../services/depot_locator.dart';
 import '../../services/route_editor.dart';
 import '../../state/auth_state.dart';
 import '../../theme/app_colors.dart';
+import '../../widgets/add_stop_sheet.dart';
 import '../../widgets/delivery_time_card.dart';
 import '../../widgets/route_preview_map.dart';
 import '../../widgets/stop_instructions_sheet.dart';
@@ -185,6 +186,11 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
           ),
         ],
       ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _saving ? null : () => _addStop(context, runId, stops),
+        icon: const Icon(Icons.add_location_alt_rounded),
+        label: const Text('Add stop'),
+      ),
       body: FutureBuilder<LatLng?>(
         future: _depot(circuit?['depot_address'] as String?),
         builder: (context, depotSnap) {
@@ -220,7 +226,8 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
                   ),
                   child: ReorderableListView.builder(
                     scrollController: scrollController,
-                    padding: const EdgeInsets.only(top: 12, bottom: 12),
+                    // Room under the last stop for the Add stop button.
+                    padding: const EdgeInsets.only(top: 12, bottom: 96),
                     // Explicit handles and a long-press listener per row
                     // instead of the platform default, as on the review
                     // screen: a plain tap must still open the stop's sheet.
@@ -370,6 +377,17 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
     }
   }
 
+  /// The "+": a new stop, placed by the backend (add-stop), which also redraws
+  /// the road and tells the driver. The stop list's stream brings it in; the
+  /// map calls it out so the owner sees where it went.
+  Future<void> _addStop(BuildContext context, String runId, List<RunStop> stops) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final added = await showAddStopSheet(context, authState: widget.authState, runId: runId, stops: stops);
+    if (added == null || !mounted) return;
+    setState(() => _highlight = StopHighlight.after(_highlight, added.stopId));
+    messenger.showSnackBar(SnackBar(content: Text('Added as stop ${added.position + 1}')));
+  }
+
   /// Search, then answer both questions at once, as tapping a row does: the
   /// pin pulses (and the map pans to it) for where, and the stop's sheet
   /// opens for what to drop there.
@@ -443,7 +461,8 @@ class _SheetHeader extends StatelessWidget {
                 child: Text(
                   saving
                       ? 'Saving…'
-                      : 'Long-press a stop to move it, or ✕ to remove it. Changes are saved straight away.',
+                      : 'Long-press a stop to move it, ✕ to remove it, or Add stop for a new one. '
+                          'Changes are saved straight away.',
                   style: const TextStyle(fontSize: 11.5, color: AppColors.inkMuted),
                 ),
               ),

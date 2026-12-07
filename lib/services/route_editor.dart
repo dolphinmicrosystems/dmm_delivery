@@ -16,6 +16,9 @@ import '../util/app_log.dart';
 /// sheet, and the next upload of this route reads the run with excluded stops
 /// left out - so an edit made here carries forward exactly as one made on the
 /// review screen does.
+///
+/// A removal or an Undo also tells the route's drivers which stop (see
+/// [runFields]); a stop added with the "+" is told by the backend.
 class RouteEditor {
   const RouteEditor._();
 
@@ -31,7 +34,7 @@ class RouteEditor {
     required int currentRevision,
   }) {
     AppLog.owner('route reordered', {'runId': runId, 'stops': orderedStopIds.length});
-    return _commit(runId, currentRevision, (batch, stops) {
+    return _commit(runId, currentRevision, RouteChange.reordered, null, (batch, stops) {
       for (final (index, id) in orderedStopIds.indexed) {
         batch.update(stops.doc(id), {'seq_order': index});
       }
@@ -46,7 +49,7 @@ class RouteEditor {
     required int currentRevision,
   }) {
     AppLog.owner('route stop removed', {'runId': runId});
-    return _commit(runId, currentRevision, (batch, stops) {
+    return _commit(runId, currentRevision, RouteChange.removed, stopId, (batch, stops) {
       // Its seq_order is left where it was: harmless, since excluded stops
       // are filtered out everywhere, and it is where Undo puts it back.
       batch.update(stops.doc(stopId), {'excluded': true});
@@ -64,7 +67,7 @@ class RouteEditor {
     required int currentRevision,
   }) {
     AppLog.owner('route stop restored', {'runId': runId});
-    return _commit(runId, currentRevision, (batch, stops) {
+    return _commit(runId, currentRevision, RouteChange.restored, stopId, (batch, stops) {
       for (final (index, id) in orderedStopIds.indexed) {
         batch.update(stops.doc(id), {'seq_order': index, if (id == stopId) 'excluded': false});
       }
@@ -74,18 +77,47 @@ class RouteEditor {
   static Future<void> _commit(
     String runId,
     int currentRevision,
+    RouteChange change,
+    String? stopId,
     void Function(WriteBatch batch, CollectionReference<Map<String, dynamic>> stops) write,
   ) async {
     final batch = FirebaseFirestore.instance.batch();
     write(batch, _run(runId).collection('delivery_stop'));
-    // Exactly +1, as the rules require - and the order is now the owner's,
-    // which replaces any "updated to match the driver" note.
-    batch.update(_run(runId), {'order_revision': currentRevision + 1, 'order_source': 'owner'});
+    batch.update(_run(runId), runFields(currentRevision, change, stopId: stopId));
     await batch.commit();
+  }
+
+  /// What one edit writes on the run. The revision goes up exactly +1, as the
+  /// rules require, and the order is now the owner's, which replaces any
+  /// "updated to match the driver" note. `last_change` says what the edit was,
+  /// so the backend's notify-run can tell every driver on the route "Stop
+  /// removed: Otago Glass" rather than just "Run 3 changed". It carries the
+  /// new revision, which is how the backend tells it from an earlier edit's,
+  /// and only the stop's id: the name comes from the stop itself.
+  static Map<String, Object> runFields(int currentRevision, RouteChange change, {String? stopId}) {
+    final revision = currentRevision + 1;
+    return {
+      'order_revision': revision,
+      'order_source': 'owner',
+      'last_change': {'kind': change.wire, 'stop_id': ?stopId, 'revision': revision},
+    };
   }
 
   /// A message fit to show for a refused edit.
   static String errorMessage(FirebaseException error) => error.code == 'permission-denied'
       ? 'Editing a confirmed route needs the latest backend rules deployed.'
       : 'Couldn\'t save that change (${error.code}). Check your connection and try again.';
+}
+
+/// What an owner's edit to a confirmed route did, as `last_change.kind`
+/// (firestore.rules accepts these three; only the backend's add-stop writes
+/// `added`).
+enum RouteChange {
+  reordered('reordered'),
+  removed('removed'),
+  restored('restored');
+
+  const RouteChange(this.wire);
+
+  final String wire;
 }
