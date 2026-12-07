@@ -491,7 +491,9 @@ markers itself via `flutter_map`; every map draws `BasemapLayer` (see Basemaps b
         instruction.
       - **The voice:** "Continue for …" on a long stretch, "In 300 metres, turn left…", then the turn
         itself. That last one is urgent and jumps the queue.
-      - **Re-routing** happens after 2 fixes more than 50 m off the line, at most every 10 s.
+      - **Re-routing** happens after 2 fixes more than 35 m (+ accuracy, at most 20) off the line, at most
+        every 4 s (`TurnByTurn.rerouteGap`). It is silent, like a navigation app: no "Recalculating", the old
+        line stays until the new one arrives, and the new route's next turn is said at once.
       - **Navigation mode is on from the start** (there is no Directions button; the failure banner's Retry
         asks again):
         - the map turns heading-up (`rotate(-heading)`, the heading taken only while moving > 1.5 m/s);
@@ -531,8 +533,15 @@ markers itself via `flutter_map`; every map draws `BasemapLayer` (see Basemaps b
     - **Heartbeat and timing.** While a started run is open it beats `run_live` every minute
       (`RunHeartbeat`), and the panel shows the same `RunTimingPill` as the owner sees, with "n of N
       delivered". It is given the schedule's `startTime`/`endTime` by whoever opens it.
-    - **Foreground only.** Location and voice stop when the screen is off or another app is in front. A
-      foreground service with background location is the next step.
+    - **Navigation keeps going in the background** (`BackgroundNavigation`, `flutter_foreground_task`): for
+      the whole of a run under way, an Android foreground service of type `location` keeps the app alive, so
+      the position stream, voice and heartbeat carry on behind the home screen, another app or the screen
+      off. No "all the time" location permission is needed, because it's started while the screen is in front
+      (Android refuses it from the background). Its ongoing, silent notification (channel `navigation`) shows
+      the next turn ("300 m · Turn left onto Gordon Rd" / "Corner Cafe · 4.0 km · arrive 3:58 pm"), else the
+      stop and distance, else "At …" (`NavNotice`, tested); a tap opens the app. The screen still does all
+      the work; the service has no Dart task. It stops when the run ends, the screen closes, or the app is
+      swiped away. Android only. Play requires a foreground-service declaration (type location) for it.
   - **Load tab** (`driver_load_screen.dart`): what to put on the truck, in place of reading the paper sheet.
     Today's unfinished runs (chips if several), else the next run, so it can be loaded the night before.
     - **The sheet** (`LoadSheetView`, `lib/widgets/load_sheet_view.dart`, shared with the owner): every

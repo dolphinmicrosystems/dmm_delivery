@@ -61,6 +61,7 @@ dependencies:
   open_filex: ^5.0.0
   package_info_plus: ^10.2.2
   in_app_update: ^5.0.0
+  flutter_foreground_task: ^11.0.3
 
 dev_dependencies:
   flutter_test:

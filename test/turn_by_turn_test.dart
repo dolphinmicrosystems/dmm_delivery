@@ -44,6 +44,16 @@ void main() {
     expect(TurnByTurn.isOffRoute(on), isFalse);
   });
 
+  test('a wrong turn into a side street is noticed while it is still one turn', () {
+    // ~45 m north of the line: a street off it, not GPS drift.
+    final side = TurnByTurn.progress(route(), const LatLng(-45.8796, 170.5035));
+    expect(TurnByTurn.isOffRoute(side, accuracy: 5), isTrue);
+    // A poor fix widens the margin, but only so far.
+    expect(TurnByTurn.isOffRoute(side, accuracy: 100), isFalse);
+    final far = TurnByTurn.progress(route(), const LatLng(-45.8794, 170.5035)); // ~67 m
+    expect(TurnByTurn.isOffRoute(far, accuracy: 100), isTrue);
+  });
+
   test('the voice: a long stretch once, a warning at 300 m, the turn at it - each once', () {
     final spoken = <String>{};
     String? at(double lng) =>

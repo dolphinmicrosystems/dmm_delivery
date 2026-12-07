@@ -83,8 +83,18 @@ class TurnByTurn {
   const TurnByTurn._();
 
   /// Off the route by more than this (plus the fix's uncertainty, capped)
-  /// on two fixes in a row: ask for a new one.
-  static const offRouteMeters = 50.0;
+  /// on two fixes in a row: ask for a new one. A side street is a few tens of
+  /// metres from the road it leaves, so this has to be close to notice a
+  /// wrong turn while it is still one turn.
+  static const offRouteMeters = 35.0;
+
+  /// The most a fix's uncertainty widens [offRouteMeters].
+  static const maxAccuracyAllowance = 20.0;
+
+  /// A new route is asked for at most this often once off the line - quick
+  /// enough that the line follows the van, not so often that a van parked
+  /// off the road asks every few metres.
+  static const rerouteGap = Duration(seconds: 4);
 
   /// The voice warns of a turn this far ahead, then again at it.
   static const warnMeters = 300.0;
@@ -139,7 +149,7 @@ class TurnByTurn {
   }
 
   static bool isOffRoute(NavProgress progress, {double? accuracy}) =>
-      progress.offRouteMeters > offRouteMeters + math.min(accuracy ?? 0, 30);
+      progress.offRouteMeters > offRouteMeters + math.min(accuracy ?? 0, maxAccuracyAllowance);
 
   /// The manoeuvre ahead while driving step [progress.stepIndex]: the next
   /// step's instruction, or arriving at [destination] on the last step.

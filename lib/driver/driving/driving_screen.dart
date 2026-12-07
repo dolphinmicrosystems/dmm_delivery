@@ -27,8 +27,10 @@ import '../../widgets/route_preview_map.dart';
 import '../../widgets/run_timing_pill.dart';
 import '../../widgets/stop_details_sheet.dart';
 import '../driver_run_screen.dart';
+import 'background_navigation.dart';
 import 'delivery_writer.dart';
 import 'driving_logic.dart';
+import 'nav_notice.dart';
 import 'photo_stamp.dart';
 import 'run_heartbeat.dart';
 import 'routes_client.dart';
@@ -198,6 +200,10 @@ class _DrivingScreenState extends State<DrivingScreen> {
   int _offRouteFixes = 0;
   final _cues = <String>{};
 
+  /// Whether the background service (BackgroundNavigation) has been asked
+  /// to show navigation, so it is only stopped when it was started.
+  bool _backgroundOn = false;
+
   // The latest run and stops, for the position callback.
   Map<String, dynamic> _run = const {};
   List<_Stop> _stops = const [];
@@ -334,6 +340,7 @@ class _DrivingScreenState extends State<DrivingScreen> {
     _chromeTimer?.cancel();
     _positionSub?.cancel();
     _heartbeat.stop();
+    if (_backgroundOn) BackgroundNavigation.stop();
     _voiceSetting?.cancel();
     _profileSub?.cancel();
     _voice.stop();
@@ -390,6 +397,51 @@ class _DrivingScreenState extends State<DrivingScreen> {
     _speakIfDue();
     _guide(position);
     _checkLeftStop(position);
+    _syncBackground();
+  }
+
+  /// The navigation notification, kept to the moment: the next turn while
+  /// there is a route, else the stop and how far, else "At …". It is what
+  /// keeps navigation running when the driver goes to the home screen or
+  /// another app (BackgroundNavigation), so it is on for the whole of a run
+  /// under way and off before and after.
+  void _syncBackground() {
+    final stop = _current;
+    if (!_started || _finished || stop == null) {
+      if (_backgroundOn) {
+        _backgroundOn = false;
+        BackgroundNavigation.stop();
+      }
+      return;
+    }
+    final name = stop.stop.customerName.trim().isEmpty ? stop.stop.address : stop.stop.customerName;
+    final here = _position;
+    final nav = _guidance && _navFor == stop.id ? _nav : null;
+    final progress = nav == null ? null : _progress;
+    final meters = _metersTo(stop);
+    final atStop =
+        _arrived.contains(stop.id) ||
+        stop.data['arrived_at'] != null ||
+        (meters != null && DrivingLogic.isNear(meters, accuracy: here?.accuracy));
+    final turn = nav == null || progress == null ? null : TurnByTurn.ahead(nav, progress, name);
+    final notice = NavNotice.of(
+      stopName: name,
+      number: _stops.indexOf(stop) + 1,
+      total: _stops.length,
+      now: DateTime.now(),
+      atStop: atStop,
+      items: stop.stop.itemsSummary,
+      metersToTurn: progress?.metersToTurn,
+      instruction: turn?.instruction,
+      roadMeters: nav == null || progress == null ? null : TurnByTurn.remainingMeters(nav, progress),
+      roadTime: nav == null || progress == null ? null : TurnByTurn.remainingTime(nav, progress),
+      straightMeters: meters,
+      direction: here == null || !stop.located
+          ? null
+          : DrivingLogic.direction(LatLng(here.latitude, here.longitude), stop.stop.location),
+    );
+    _backgroundOn = true;
+    BackgroundNavigation.show(notice);
   }
 
   /// Stopped at the current stop and then driven away without a tap: ask,
@@ -519,9 +571,14 @@ class _DrivingScreenState extends State<DrivingScreen> {
     _guide(here);
   }
 
+  /// Directions from [here] to [stop]. A re-route ([reroute]) swaps the line
+  /// in place, without a word: the old line stays drawn until the new one
+  /// arrives, and the next instruction on the new route is what the driver
+  /// hears - as a navigation app does, rather than announcing the fact.
   Future<void> _fetchRoute(_Stop stop, LatLng here, double heading, {bool reroute = false}) async {
     final last = _navRequestedAt;
-    final tooSoon = last != null && DateTime.now().difference(last) < const Duration(seconds: 10);
+    final gap = reroute ? TurnByTurn.rerouteGap : const Duration(seconds: 10);
+    final tooSoon = last != null && DateTime.now().difference(last) < gap;
     if (_navLoading || tooSoon) return;
     _navLoading = true;
     _navRequestedAt = DateTime.now();
@@ -543,10 +600,16 @@ class _DrivingScreenState extends State<DrivingScreen> {
         _navFailed = false;
         _offRouteFixes = 0;
         _progress = TurnByTurn.progress(nav, here);
-        // A new stop's turns start fresh; a re-route keeps what was said.
-        if (!reroute) _cues.clear();
+        // Fresh either way: what was said belongs to the old route's steps,
+        // and a new route numbers its steps from 0 again.
+        _cues.clear();
       });
-      if (reroute) _voice.say('Recalculating.', urgent: true);
+      // Say the new route's next turn at once rather than on the next fix.
+      if (reroute) {
+        final progress = _progress!;
+        final cue = TurnByTurn.cue(nav, progress, stop.stop.customerName, _cues);
+        if (cue != null) _voice.say(cue, urgent: progress.metersToTurn <= TurnByTurn.nowMeters);
+      }
     } catch (error, stack) {
       AppLog.auth.error('directions failed', error, stack);
       if (mounted) {
@@ -963,6 +1026,7 @@ class _DrivingScreenState extends State<DrivingScreen> {
                 if (!mounted) return;
                 _speakIfDue();
                 _ensureRoute();
+                _syncBackground();
               });
               return Stack(
                 children: [

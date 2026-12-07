@@ -7,6 +7,12 @@
          position recorded with each delivery. Only while the run is open. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Navigation carrying on behind the home screen or another app
+         (BackgroundNavigation): a foreground service of type location, with
+         an ongoing notification showing the next turn. Started only while
+         the driving screen is in front, so no "all the time" location. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <!-- Removed: open_filex declares these, but the app only opens run-sheet
          PDFs it downloaded into its own cache, which needs no permission.
          Delivery photos and the logo go through the camera and Android's
@@ -47,6 +53,17 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- flutter_foreground_task's service (the name must not change), and
+             the icon BackgroundNavigation's notification names. Stops when the
+             app is swiped away. -->
+        <service
+            android:name="com.pravera.flutter_foreground_task.service.ForegroundService"
+            android:foregroundServiceType="location"
+            android:stopWithTask="true"
+            android:exported="false" />
+        <meta-data
+            android:name="com.dmm.bluedot.NAVIGATION_ICON"
+            android:resource="@drawable/ic_stat_bluedot" />
         <!-- Defaults for push notifications Android displays itself (the app
              in the background or closed): the Blue Dot status-bar icon, the
              brand colour, and the channel the driver sees in Settings. The
