@@ -1,0 +1,15 @@
+# Signs in as the test driver, unless already signed in.
+# The test driver's Google account must already be added to the emulator (Settings > Accounts),
+# and invited by the owner in the app. TEST_DRIVER_EMAIL comes from tool/e2e.sh.
+appId: com.delivery.dmm_delivery
+---
+- runFlow:
+    when:
+      visible: "Who are you signing in as?"
+    commands:
+      - tapOn: "Driver"
+      - tapOn: "Continue with Google"
+      - tapOn: ${TEST_DRIVER_EMAIL}
+- extendedWaitUntil:
+    visible: "Home"
+    timeout: 30000

@@ -33,7 +33,7 @@ several things that look like bugs (two presence states, no map panel on the boa
   the same flag, so they fail to start until that file exists. Without a key the maps still work, but
   every basemap tile is watermarked — see the CARTO note under Conventions
 - Analyze/lint: `flutter analyze`
-- Run all tests: `flutter test` (299 tests, all passing)
+- Run all tests: `flutter test` (397 tests, all passing)
 - Run a single test file: `flutter test test/run_sheet_review_test.dart`
 - Run one test by name: `flutter test --plain-name 'is independent of stop order'`
 - Format: **don't run `dart format .`** — the repo is written at ~110 columns in the pre-3.7
@@ -450,8 +450,17 @@ markers itself via `flutter_map`; every map draws `BasemapLayer` (see Basemaps b
     for today's unfinished run.
     - **The map** is `flutter_map` with `BasemapLayer` (the app's chosen style), the road still to drive
       (`road_legs` from the last delivered stop on), the stop pins, and the van at the phone's position
-      (`geolocator`). It follows the van until dragged; "Follow me" resumes. The screen stays awake
+      (`geolocator`, a fix a second). It follows the van until dragged; "Follow me" resumes, and while
+      navigating it resumes by itself after 8 s untouched (`_recentreAfter`). The screen stays awake
       (`wakelock_plus`).
+    - **The van moves smoothly** (`VanMotion`, `van_motion.dart`, tested): within 25 m of the route's line it
+      is drawn on the line, pointing along the road (`NavProgress.snapped`/`bearing`), else at the fix. It
+      glides from fix to fix over the gap between them (an `AnimationController`), and the camera follows
+      every frame. Only the van, the line ahead and the camera redraw per frame (`_pose`, a
+      `ValueNotifier`). The line ahead starts at the van (`TurnByTurn.lineAhead`): the road behind isn't drawn.
+    - **North up by default** (`MapOrientation`, the compass button; kept on the phone in
+      `shared_preferences`). The map pictures have street names drawn in, so a heading-up map shows them
+      upside down when driving south; heading up is the driver's choice. The van is an arrow pointing its way.
     - **The flow:** Start run (`driver_started_at`), then the current stop. **Arrived** shows only within
       60 m plus GPS accuracy (`DrivingLogic.isNear`), never from far away. The exception is a phone with
       no location (off, or permission refused), so the driver is never stuck. That writes
@@ -496,8 +505,9 @@ markers itself via `flutter_map`; every map draws `BasemapLayer` (see Basemaps b
         line stays until the new one arrives, and the new route's next turn is said at once.
       - **Navigation mode is on from the start** (there is no Directions button; the failure banner's Retry
         asks again):
-        - the map turns heading-up (`rotate(-heading)`, the heading taken only while moving > 1.5 m/s);
-        - it zooms to 17.5, with the van low on the screen (`move(..., offset:)`);
+        - heading up only if chosen (`rotate(-heading)`, the heading from the road, else the phone's while
+          moving > 1.5 m/s);
+        - it zooms to 17.5; heading up puts the van low on the screen (`move(..., offset:)`);
         - markers counter-rotate (`rotate: true`) to stay upright;
         - **the bottom bar** (`_DrivePanel`) is always compact, like a navigation app's: the minutes left big,
           then "4.0 km · arrive 3:58 pm" (`TurnByTurn.remainingMeters`/`remainingTime`; without a route, the
@@ -537,11 +547,14 @@ markers itself via `flutter_map`; every map draws `BasemapLayer` (see Basemaps b
       the whole of a run under way, an Android foreground service of type `location` keeps the app alive, so
       the position stream, voice and heartbeat carry on behind the home screen, another app or the screen
       off. No "all the time" location permission is needed, because it's started while the screen is in front
-      (Android refuses it from the background). Its ongoing, silent notification (channel `navigation`) shows
+      (Android refuses it from the background). Its ongoing, silent notification (channel `directions`, default
+      importance so Samsung doesn't fold it into "Silent"; `_init` deletes the old low-importance `navigation`
+      channel) shows
       the next turn ("300 m · Turn left onto Gordon Rd" / "Corner Cafe · 4.0 km · arrive 3:58 pm"), else the
       stop and distance, else "At …" (`NavNotice`, tested); a tap opens the app. The screen still does all
       the work; the service has no Dart task. It stops when the run ends, the screen closes, or the app is
-      swiped away. Android only. Play requires a foreground-service declaration (type location) for it.
+      swiped away (the manifest's `android:stopWithTask`). **Never** set the plugin's
+      `ForegroundTaskOptions.stopWithTask`: it stops the service when the activity pauses, i.e. on Home. Android only. Play requires a foreground-service declaration (type location) for it.
   - **Load tab** (`driver_load_screen.dart`): what to put on the truck, in place of reading the paper sheet.
     Today's unfinished runs (chips if several), else the next run, so it can be loaded the night before.
     - **The sheet** (`LoadSheetView`, `lib/widgets/load_sheet_view.dart`, shared with the owner): every

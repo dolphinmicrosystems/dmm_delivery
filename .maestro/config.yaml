@@ -1,0 +1,4 @@
+# Maestro end-to-end tests for Blue Dot. Run them with tool/e2e.sh (it resets the test run first).
+# Each top-level *.yaml here is one scenario; common/ holds shared steps, not run on their own.
+flows:
+  - "*.yaml"

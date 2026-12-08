@@ -1,0 +1,28 @@
+# Navigation keeps going after Home: the Blue Dot notification is in the shade and shows the directions.
+appId: com.delivery.dmm_delivery
+name: Background navigation notification
+tags:
+  - navigation
+env:
+  START_LAT: "-45.8788"
+  START_LNG: "170.5028"
+---
+- launchApp:
+    permissions:
+      all: allow
+- setLocation:
+    latitude: ${START_LAT}
+    longitude: ${START_LNG}
+- runFlow: common/sign_in_driver.yaml
+- runFlow: common/start_today_run.yaml
+- waitForAnimationToEnd:
+    timeout: 8000
+- pressKey: Home
+- swipe:
+    start: "50%, 0%"
+    end: "50%, 70%"
+# "Next: Corner Cafe", "300 m · Turn left onto Gordon Rd" or "At Corner Cafe"
+- assertVisible:
+    text: "(Next: |At |.* · ).*"
+- takeScreenshot: background_navigation
+- pressKey: Back

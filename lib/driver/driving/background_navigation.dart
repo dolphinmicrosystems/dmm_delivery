@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart'
+    show AndroidFlutterLocalNotificationsPlugin, FlutterLocalNotificationsPlugin;
 
 import '../../theme/app_colors.dart';
 import '../../util/app_log.dart';
@@ -21,7 +23,10 @@ import 'nav_notice.dart';
 /// owns the notification - so there is no background isolate to keep in step.
 /// Started from the screen while it is in front (Android refuses a location
 /// service started from the background), stopped when the run ends or the
-/// screen closes. Swiping the app away stops it too (`stopWithTask`).
+/// screen closes. Swiping the app away stops it too: the manifest's
+/// `android:stopWithTask`. Never the plugin's own `stopWithTask` option, which
+/// (11.0.3) stops the service as soon as the app leaves the screen - the
+/// very moment it is needed.
 class BackgroundNavigation {
   BackgroundNavigation._();
 
@@ -43,7 +48,16 @@ class BackgroundNavigation {
       if (!shouldUpdate(_shown, _shownAt, notice, DateTime.now())) return;
       _shown = notice;
       _shownAt = DateTime.now();
-      await FlutterForegroundTask.updateService(notificationTitle: notice.title, notificationText: notice.text);
+      final result = await FlutterForegroundTask.updateService(
+        notificationTitle: notice.title,
+        notificationText: notice.text,
+      );
+      // Stopped from outside (Android, or the driver in Settings): start it
+      // again on the next fix while the screen is in front.
+      if (result is ServiceRequestFailure) {
+        _running = false;
+        AppLog.auth.error('background navigation update failed', result.error, null);
+      }
       return;
     }
     // Android refuses a location service started from the background; it is
@@ -116,14 +130,24 @@ class BackgroundNavigation {
   }
 
   static void _init() {
+    // The first build's channel was low importance, which Samsung folds into
+    // "Silent" with no status-bar icon. A channel's importance can't change
+    // once made, so it is replaced.
+    FlutterLocalNotificationsPlugin()
+        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+        ?.deleteNotificationChannel(channelId: 'navigation')
+        .catchError((Object _) {});
     FlutterForegroundTask.init(
       androidNotificationOptions: AndroidNotificationOptions(
-        channelId: 'navigation',
-        channelName: 'Navigation',
-        channelDescription: 'Directions while you drive a run, when the app is in the background',
-        // Silent: the voice says the turns; the notification is to read.
-        channelImportance: NotificationChannelImportance.LOW,
-        priority: NotificationPriority.LOW,
+        channelId: 'directions',
+        channelName: 'Turn-by-turn directions',
+        channelDescription: 'The next turn while you drive a run, shown when the app is in the background',
+        // Shown in full, with an icon in the status bar, but silent: the
+        // voice says the turns; the notification is to read.
+        channelImportance: NotificationChannelImportance.DEFAULT,
+        priority: NotificationPriority.DEFAULT,
+        playSound: false,
+        enableVibration: false,
         onlyAlertOnce: true,
         visibility: NotificationVisibility.VISIBILITY_PUBLIC,
       ),
@@ -133,7 +157,6 @@ class BackgroundNavigation {
         allowWakeLock: true,
         // Nothing to restart into: the work is the driving screen's.
         allowAutoRestart: false,
-        stopWithTask: true,
       ),
     );
   }

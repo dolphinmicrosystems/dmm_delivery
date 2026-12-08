@@ -1,12 +1,15 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../models/business_profile.dart';
@@ -35,6 +38,7 @@ import 'photo_stamp.dart';
 import 'run_heartbeat.dart';
 import 'routes_client.dart';
 import 'turn_by_turn.dart';
+import 'van_motion.dart';
 import 'voice_guide.dart';
 
 /// Driving a run: the map in the app's chosen style with the van on it,
@@ -88,7 +92,7 @@ class _Stop {
   bool get delivered => data['status'] == 'delivered';
 }
 
-class _DrivingScreenState extends State<DrivingScreen> {
+class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProviderStateMixin {
   static const _dunedin = LatLng(-45.8788, 170.5028);
 
   final _map = MapController();
@@ -167,11 +171,31 @@ class _DrivingScreenState extends State<DrivingScreen> {
   /// The van's last known direction of travel, for the heading-up map.
   double _heading = 0;
 
+  /// The van as drawn: it glides from fix to fix (VanMotion), on the
+  /// route's line while it is near it, and the map follows every frame of
+  /// that rather than jumping once a second. Only the van, the line ahead
+  /// and the camera redraw per frame; the rest of the screen per fix.
+  final _pose = ValueNotifier<VanPose?>(null);
+  late final AnimationController _glide = AnimationController(vsync: this)..addListener(_onGlide);
+  VanPose? _glideFrom, _glideTo;
+  DateTime? _lastFixAt;
+
+  /// North up (the default: street names stay readable, as the map pictures
+  /// have them drawn in) or heading up. The driver's choice, kept on the phone.
+  static const _orientationKey = 'driving_map_orientation';
+  MapOrientation _orientation = MapOrientation.northUp;
+
   /// There is no top bar: the map has the screen. While driving, a tap on the
   /// map floats a back button over it for a few seconds; pressing it asks
   /// before leaving, exactly as the phone's own back does.
   bool _chrome = false;
   Timer? _chromeTimer;
+
+  /// Moving the map by hand stops it following the van; while navigating it
+  /// goes back to the van by itself once the map has been left alone this
+  /// long, as a navigation app does. Every gesture restarts the wait.
+  static const _recentreAfter = Duration(seconds: 8);
+  Timer? _recentreTimer;
 
   void _toggleChrome() {
     _chromeTimer?.cancel();
@@ -332,12 +356,18 @@ class _DrivingScreenState extends State<DrivingScreen> {
       if (mounted) setState(() => _voice.muted = !on);
     });
     _startLocation();
+    SharedPreferences.getInstance().then((prefs) {
+      if (!mounted) return;
+      setState(() => _orientation = MapOrientation.parse(prefs.getString(_orientationKey)));
+      _placeCamera();
+    });
     _heartbeat.start(position: () => _position, active: () => _started && !_finished);
   }
 
   @override
   void dispose() {
     _chromeTimer?.cancel();
+    _recentreTimer?.cancel();
     _positionSub?.cancel();
     _heartbeat.stop();
     if (_backgroundOn) BackgroundNavigation.stop();
@@ -345,6 +375,8 @@ class _DrivingScreenState extends State<DrivingScreen> {
     _profileSub?.cancel();
     _voice.stop();
     WakelockPlus.disable();
+    _glide.dispose();
+    _pose.dispose();
     _map.dispose();
     super.dispose();
   }
@@ -365,7 +397,14 @@ class _DrivingScreenState extends State<DrivingScreen> {
       }
       _positionSub =
           Geolocator.getPositionStream(
-            locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: 5),
+            // A fix every second, for a van that moves smoothly (VanMotion glides between them).
+            locationSettings: defaultTargetPlatform == TargetPlatform.android
+                ? AndroidSettings(
+                    accuracy: LocationAccuracy.high,
+                    distanceFilter: 2,
+                    intervalDuration: const Duration(seconds: 1),
+                  )
+                : const LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: 2),
           ).listen(
             _onPosition,
             onError: (Object error) => AppLog.auth.error('position stream failed', error, null),
@@ -388,14 +427,12 @@ class _DrivingScreenState extends State<DrivingScreen> {
       _position = position;
       _locationProblem = null;
     });
-    // A phone's heading is only trustworthy when it's moving.
-    if (position.speed > 1.5 && position.heading >= 0) _heading = position.heading;
     // The path driven, for the run's summary - only while it is under way.
     if (_started && !_finished) _heartbeat.record(position);
     _resolveTarget();
-    _followVan(position);
     _speakIfDue();
-    _guide(position);
+    _guide(position); // first: it updates the progress the van is drawn on
+    _moveVan(position);
     _checkLeftStop(position);
     _syncBackground();
   }
@@ -507,18 +544,84 @@ class _DrivingScreenState extends State<DrivingScreen> {
     }
   }
 
-  /// Keeps the van in view. Navigating: heading up, close in, the van low on
-  /// the screen so the road ahead shows. Otherwise: north up.
-  void _followVan(Position position) {
-    if (!_follow || !_mapReady) return;
-    final here = LatLng(position.latitude, position.longitude);
+  /// A new fix: glide the van from where it is drawn to where it now is
+  /// (on the route while near it, pointing along the road), over about the
+  /// time since the last fix, so it is always moving and never jumps.
+  void _moveVan(Position position) {
+    final fix = LatLng(position.latitude, position.longitude);
+    final nav = _guidance && _navFor == _current?.id ? _nav : null;
+    // From this fix (guidance skips some, at the stop): a stale one would
+    // hold the van where it was. _onPosition's setState redraws with it.
+    final progress = nav == null ? null : TurnByTurn.progress(nav, fix);
+    if (progress != null) _progress = progress;
+    final target = VanMotion.target(
+      fix: fix,
+      phoneHeading: position.heading,
+      speed: position.speed,
+      previousHeading: _heading,
+      progress: progress,
+    );
+    _heading = target.heading;
+    final now = DateTime.now(), last = _lastFixAt;
+    _lastFixAt = now;
+    final from = _pose.value;
+    if (from == null || last == null) {
+      _glide.stop();
+      _glideFrom = _glideTo = target;
+      _pose.value = target;
+      _placeCamera();
+      return;
+    }
+    _glideFrom = from;
+    _glideTo = target;
+    _glide
+      ..duration = VanMotion.glide(now.difference(last))
+      ..forward(from: 0);
+  }
+
+  void _onGlide() {
+    final from = _glideFrom, to = _glideTo;
+    if (from == null || to == null) return;
+    _pose.value = VanMotion.lerp(from, to, _glide.value);
+    _placeCamera();
+  }
+
+  /// Keeps the van in view, every frame while it glides. Navigating: close
+  /// in, and the van low on the screen when the map is heading up, so the
+  /// road ahead shows. Otherwise north up at a street zoom.
+  void _placeCamera() {
+    final pose = _pose.value;
+    if (!_follow || !_mapReady || pose == null || !mounted) return;
     if (_navigatingNow) {
-      _map.rotate(-_heading);
-      _map.move(here, 17.5, offset: Offset(0, MediaQuery.sizeOf(context).height * 0.18));
+      final headingUp = _orientation == MapOrientation.headingUp;
+      final rotation = headingUp ? -pose.heading : 0.0;
+      if (_map.camera.rotation != rotation) _map.rotate(rotation);
+      _map.move(
+        pose.point,
+        _map.camera.zoom < 16.5 ? 17.5 : _map.camera.zoom,
+        offset: headingUp ? Offset(0, MediaQuery.sizeOf(context).height * 0.18) : Offset.zero,
+      );
     } else {
       if (_map.camera.rotation != 0) _map.rotate(0);
-      _map.move(here, _map.camera.zoom < 15.5 ? 16.5 : _map.camera.zoom);
+      _map.move(pose.point, _map.camera.zoom < 15.5 ? 16.5 : _map.camera.zoom);
     }
+  }
+
+  Future<void> _toggleOrientation() async {
+    final next = _orientation == MapOrientation.northUp ? MapOrientation.headingUp : MapOrientation.northUp;
+    setState(() => _orientation = next);
+    _recentre();
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(next == MapOrientation.northUp ? 'North up' : 'Map turns with the road'),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+    }
+    await (await SharedPreferences.getInstance()).setString(_orientationKey, next.name);
   }
 
   /// Navigating, with a route up and the stop not yet reached.
@@ -876,9 +979,9 @@ class _DrivingScreenState extends State<DrivingScreen> {
   }
 
   void _recentre() {
+    _recentreTimer?.cancel();
     setState(() => _follow = true);
-    final here = _position;
-    if (here != null) _followVan(here);
+    _placeCamera();
   }
 
   void _showStop(int number, _Stop stop) {
@@ -1058,6 +1161,21 @@ class _DrivingScreenState extends State<DrivingScreen> {
                           onPressed: _recentre,
                           child: const Icon(Icons.my_location_rounded),
                         ),
+                        const SizedBox(height: 8),
+                        FloatingActionButton.small(
+                          heroTag: 'orientation',
+                          tooltip: _orientation == MapOrientation.northUp
+                              ? 'North up - tap to turn the map with the road'
+                              : 'Turning with the road - tap for north up',
+                          backgroundColor: Colors.white,
+                          foregroundColor: AppColors.brand,
+                          onPressed: _toggleOrientation,
+                          child: Icon(
+                            _orientation == MapOrientation.northUp
+                                ? Icons.explore_rounded
+                                : Icons.navigation_rounded,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -1108,7 +1226,11 @@ class _DrivingScreenState extends State<DrivingScreen> {
     // is where the van has come from), else straight from the van. Then
     // through every stop left - that one first, the rest in the planned
     // order - along the run's road shapes where it has them.
-    final navLine = _guidance && _navFor == current?.id ? _nav?.points : null;
+    final nav = _guidance && _navFor == current?.id ? _nav : null;
+    final progress = _progress;
+    // Only the road still to drive: from the van's place on it onwards.
+    final onLine = nav != null && progress != null && progress.offRouteMeters <= VanMotion.snapMeters;
+    final navLine = nav == null ? null : (onLine ? TurnByTurn.lineAhead(nav, progress) : nav.points);
     final byId = {for (final stop in _stops) stop.id: stop};
     List<LatLng>? lead = navLine;
     if (lead == null && current != null && current.located) {
@@ -1144,12 +1266,21 @@ class _DrivingScreenState extends State<DrivingScreen> {
         minZoom: 5,
         maxZoom: 19,
         interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
-        onMapReady: () => _mapReady = true,
+        onMapReady: () {
+          _mapReady = true;
+          _placeCamera();
+        },
         // A tap on the map shows the top bar (back, End run); another hides it.
         onTap: (_, _) => _toggleChrome(),
-        // Dragging the map stops it following the van until "Follow me".
+        // Dragging the map stops it following the van until "Follow me" -
+        // or, while navigating, until it has been left alone a few seconds.
         onPositionChanged: (camera, hasGesture) {
-          if (hasGesture && _follow) setState(() => _follow = false);
+          if (!hasGesture) return;
+          if (_follow) setState(() => _follow = false);
+          _recentreTimer?.cancel();
+          _recentreTimer = Timer(_recentreAfter, () {
+            if (mounted && !_follow && _navigating && _started && !_finished) _recentre();
+          });
         },
       ),
       children: [
@@ -1159,15 +1290,24 @@ class _DrivingScreenState extends State<DrivingScreen> {
             // The rest of the run, faint; the way to the next stop leads.
             for (final points in legs)
               Polyline(points: points, strokeWidth: 4, color: AppColors.brand.withValues(alpha: 0.35)),
-            if (lead != null)
-              Polyline(
-                points: lead,
-                strokeWidth: navLine == null ? 6 : 7,
-                color: AppColors.brand,
-                borderStrokeWidth: navLine == null ? 0 : 2,
-                borderColor: Colors.white,
-              ),
           ],
+        ),
+        // The line ahead and the van, redrawn every frame of the van's glide,
+        // so the line always starts right at the van.
+        ValueListenableBuilder<VanPose?>(
+          valueListenable: _pose,
+          builder: (context, pose, _) => PolylineLayer(
+            polylines: [
+              if (lead != null)
+                Polyline(
+                  points: onLine && pose != null ? [pose.point, ...lead.skip(1)] : lead,
+                  strokeWidth: navLine == null ? 6 : 7,
+                  color: AppColors.brand,
+                  borderStrokeWidth: navLine == null ? 0 : 2,
+                  borderColor: Colors.white,
+                ),
+            ],
+          ),
         ),
         MarkerLayer(
           markers: [
@@ -1189,23 +1329,34 @@ class _DrivingScreenState extends State<DrivingScreen> {
                     ),
                   ),
                 ),
-            if (here != null)
-              Marker(
-                rotate: true,
-                point: here,
-                width: 46,
-                height: 46,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: AppColors.brand,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 3),
-                    boxShadow: const [BoxShadow(color: Color(0x40000000), blurRadius: 6)],
-                  ),
-                  child: const Icon(Icons.local_shipping_rounded, color: Colors.white, size: 22),
-                ),
-              ),
           ],
+        ),
+        ValueListenableBuilder<VanPose?>(
+          valueListenable: _pose,
+          builder: (context, pose, _) => MarkerLayer(
+            markers: [
+              if (pose != null)
+                Marker(
+                  rotate: true,
+                  point: pose.point,
+                  width: 46,
+                  height: 46,
+                  // The arrow points the way the van is going, on either map.
+                  child: Transform.rotate(
+                    angle: (pose.heading + MapCamera.of(context).rotation) * math.pi / 180,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: AppColors.brand,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 3),
+                        boxShadow: const [BoxShadow(color: Color(0x40000000), blurRadius: 6)],
+                      ),
+                      child: const Icon(Icons.navigation_rounded, color: Colors.white, size: 24),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
         const BasemapAttribution(atTop: true),
       ],

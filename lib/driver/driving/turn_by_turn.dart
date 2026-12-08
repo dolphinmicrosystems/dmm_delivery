@@ -69,11 +69,28 @@ class NavRoute {
 /// Where the van is on a [NavRoute]: which step, how far to the next
 /// manoeuvre, and how far off the road it is.
 class NavProgress {
-  const NavProgress({required this.stepIndex, required this.metersToTurn, required this.offRouteMeters});
+  const NavProgress({
+    required this.stepIndex,
+    required this.metersToTurn,
+    required this.offRouteMeters,
+    this.segmentIndex = 0,
+    this.snapped,
+    this.bearing,
+  });
 
   final int stepIndex;
   final double metersToTurn;
   final double offRouteMeters;
+
+  /// The segment of the step the van is on, and the nearest point to it on
+  /// the line: where the van is drawn while it is on the route, and where
+  /// the line ahead starts.
+  final int segmentIndex;
+  final LatLng? snapped;
+
+  /// That segment's direction, degrees clockwise from north: the way the
+  /// road goes, steadier than the phone's own heading.
+  final double? bearing;
 }
 
 /// The decisions behind in-app navigation, testable without a GPS or a
@@ -124,7 +141,41 @@ class TurnByTurn {
     for (var i = bestSegment + 1; i + 1 < points.length; i++) {
       remaining += DrivingLogic.metersBetween(points[i], points[i + 1]);
     }
-    return NavProgress(stepIndex: bestStep, metersToTurn: remaining, offRouteMeters: bestDistance);
+    final a = points[bestSegment], b = points[bestSegment + 1];
+    return NavProgress(
+      stepIndex: bestStep,
+      metersToTurn: remaining,
+      offRouteMeters: bestDistance,
+      segmentIndex: bestSegment,
+      snapped: LatLng(
+        a.latitude + (b.latitude - a.latitude) * bestFraction,
+        a.longitude + (b.longitude - a.longitude) * bestFraction,
+      ),
+      bearing: a == b ? null : bearingBetween(a, b),
+    );
+  }
+
+  /// The road still to drive: from the van's place on the line to the stop.
+  /// What is behind the van is not drawn, as in a navigation app.
+  static List<LatLng> lineAhead(NavRoute route, NavProgress progress) {
+    final snapped = progress.snapped;
+    if (snapped == null || progress.stepIndex >= route.steps.length) return route.points;
+    final line = <LatLng>[snapped];
+    for (var s = progress.stepIndex; s < route.steps.length; s++) {
+      final points = route.steps[s].points;
+      for (var i = s == progress.stepIndex ? progress.segmentIndex + 1 : 0; i < points.length; i++) {
+        if (line.last != points[i]) line.add(points[i]);
+      }
+    }
+    return line;
+  }
+
+  /// Degrees clockwise from north, from [a] towards [b] (flat-earth: exact
+  /// enough along a street).
+  static double bearingBetween(LatLng a, LatLng b) {
+    final east = (b.longitude - a.longitude) * math.cos(a.latitude * math.pi / 180);
+    final north = b.latitude - a.latitude;
+    return (math.atan2(east, north) * 180 / math.pi + 360) % 360;
   }
 
   /// How far is left to the stop: the rest of this step, then every step

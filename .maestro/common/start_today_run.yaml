@@ -1,0 +1,15 @@
+# From the driver's Home tab, opens today's test run and starts navigating.
+appId: com.delivery.dmm_delivery
+---
+- tapOn: "Home"
+- tapOn: "Start run|Drive"
+- runFlow:
+    when:
+      visible: "Start run"
+    commands:
+      - tapOn: "Start run"
+- runFlow:
+    when:
+      visible: "Start"
+    commands:
+      - tapOn: "Start"
