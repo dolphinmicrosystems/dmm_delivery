@@ -48,8 +48,7 @@ class EachDriverAlertsCard extends StatelessWidget {
           return const SurfaceCard(
             padding: EdgeInsets.all(16),
             child: Text(
-              'Once a driver has signed in, you can choose here to live track them and to hear when they '
-              'open the app.',
+              'Drivers appear here once they sign in.',
               style: TextStyle(fontSize: 13, color: AppColors.inkMuted, height: 1.4),
             ),
           );
@@ -59,16 +58,8 @@ class EachDriverAlertsCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Padding(
-                padding: EdgeInsets.only(right: 8, bottom: 4),
-                child: Text(
-                  'Live track: a live notification while they drive, and one for each stop delivered. '
-                  'Opens the app: a notification when they open it after half an hour or more away.',
-                  style: TextStyle(fontSize: 12, color: AppColors.inkMuted, height: 1.35),
-                ),
-              ),
-              for (final driver in drivers) ...[
-                const Divider(height: 16, color: AppColors.hairline),
+              for (final (index, driver) in drivers.indexed) ...[
+                if (index > 0) const Divider(height: 16, color: AppColors.hairline),
                 Text(driver.displayName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
                 _DriverSwitch(
                   label: 'Live track',

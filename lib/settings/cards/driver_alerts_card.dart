@@ -17,9 +17,7 @@ class DriverAlertsCard extends StatelessWidget {
       children: [
         SwitchSettingCard(
           title: 'Drivers opening the app',
-          subtitle:
-              'A notification when any driver opens the app after half an hour or more away. '
-              "Off by default. For just one driver, use Each driver below.",
+          subtitle: 'Any driver, after 30 minutes or more away.',
           value: settings.driverPresenceAlerts(),
           onChanged: settings.setDriverPresenceAlerts,
           what: 'presence alerts',
@@ -27,9 +25,7 @@ class DriverAlertsCard extends StatelessWidget {
         const SizedBox(height: 8),
         SwitchSettingCard(
           title: 'Late and stopped runs',
-          subtitle:
-              "A notification when a driver hasn't started 10 minutes after the start time, is running "
-              "15 minutes or more behind, or their app stops reporting for 20 minutes.",
+          subtitle: 'Late to start, running behind, or no signal.',
           value: settings.lateStartAlerts(),
           onChanged: settings.setLateStartAlerts,
           what: 'late start alerts',

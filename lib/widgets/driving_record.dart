@@ -92,7 +92,7 @@ class DrivingRecord extends StatelessWidget {
                                 'first stop delivered to the last.'
                           : ownRecord
                           ? 'No completed runs yet. Your record starts once you deliver every stop on a run.'
-                          : 'No completed runs yet. The record starts once a run they drive is fully delivered.',
+                          : 'No completed runs yet.',
                       textAlign: TextAlign.center,
                       style: const TextStyle(fontSize: 11.5, color: AppColors.inkMuted, height: 1.4),
                     ),

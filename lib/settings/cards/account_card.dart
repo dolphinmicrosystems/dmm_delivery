@@ -7,7 +7,8 @@ import '../../theme/app_colors.dart';
 import '../../util/app_log.dart';
 import '../../widgets/surface_card.dart';
 
-/// The account card, which is also the way into the profile, and to sign out.
+/// The account card, which is also the way into the profile. Sign out is in
+/// the menu (SignOutButton), not here.
 ///
 /// Streamed rather than read once so the summary line updates the moment the
 /// profile screen saves - the owner comes straight back to this card, and a
@@ -43,7 +44,7 @@ class AccountCard extends StatelessWidget {
                     ),
                   );
                 },
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+                borderRadius: BorderRadius.circular(20),
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Row(
@@ -76,14 +77,6 @@ class AccountCard extends StatelessWidget {
                       const Icon(Icons.chevron_right_rounded, color: AppColors.inkMuted),
                     ],
                   ),
-                ),
-              ),
-              const Divider(height: 1, color: AppColors.hairline),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  child: TextButton(onPressed: authState.signOut, child: const Text('Sign out')),
                 ),
               ),
             ],

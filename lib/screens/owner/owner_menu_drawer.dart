@@ -6,6 +6,7 @@ import '../../state/auth_state.dart';
 import '../../theme/app_colors.dart';
 import '../../util/app_log.dart';
 import '../../util/app_version.dart';
+import '../../widgets/sign_out_button.dart';
 import '../../config/app_brand.dart';
 
 /// The right-hand hamburger menu from owner-menu.html. An end drawer rather
@@ -49,7 +50,7 @@ class OwnerMenuDrawer extends StatelessWidget {
             _MenuItem(
               icon: Icons.settings_outlined,
               title: 'Settings',
-              subtitle: 'Account, notifications, drivers, sign out',
+              subtitle: 'Account, notifications, drivers',
               onTap: () {
                 AppLog.owner('menu -> Settings');
                 Navigator.of(context).pop();
@@ -87,6 +88,8 @@ class OwnerMenuDrawer extends StatelessWidget {
                 subtitle: 'Closes the app; the report shows in Firebase Crashlytics',
                 onTap: CrashReporting.testCrash,
               ),
+            const Spacer(),
+            SignOutButton(authState: authState, who: 'owner'),
           ],
         ),
       ),

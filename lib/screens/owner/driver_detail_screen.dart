@@ -64,10 +64,7 @@ class DriverDetailScreen extends StatelessWidget {
             // This owner's own choices (user_settings), both off by default.
             SwitchSettingCard(
               title: 'Live track ${invitation.displayName}',
-              subtitle:
-                  'While they drive: a live notification with a truck showing how far along the run '
-                  'is, and a notification for each stop delivered, with or without a photo. '
-                  'You are told when any driver starts a run either way.',
+              subtitle: 'Follow their run live, stop by stop.',
               value: SettingsStore(authState).liveTrackFor(uid),
               onChanged: (on) => SettingsStore(authState).setLiveTrackFor(uid, on),
               what: 'live tracking',
@@ -76,7 +73,7 @@ class DriverDetailScreen extends StatelessWidget {
             // The Settings switch covers every driver at once.
             SwitchSettingCard(
               title: 'Tell me when ${invitation.displayName} opens the app',
-              subtitle: 'A notification when they open the app after half an hour or more away.',
+              subtitle: 'After 30 minutes or more away.',
               value: SettingsStore(authState).presenceAlertFor(uid),
               onChanged: (on) => SettingsStore(authState).setPresenceAlertFor(uid, on),
               what: 'driver presence alert',
