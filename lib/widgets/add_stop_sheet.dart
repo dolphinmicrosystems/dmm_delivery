@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
 
 import '../models/new_stop.dart';
 import '../models/run_stop.dart';
+import '../services/places_client.dart';
 import '../services/stop_adder.dart';
 import '../state/auth_state.dart';
 import '../theme/app_colors.dart';
@@ -51,6 +55,64 @@ class _AddStopSheetState extends State<_AddStopSheet> {
   bool _sending = false;
   String? _error;
 
+  // Address suggestions as the owner types (PlacesClient), as in a maps app:
+  // a pause in typing asks, a newer question makes an older answer stale,
+  // and picking one fills in the full address (and a business's name).
+  static const _places = PlacesClient();
+  static const _typingPause = Duration(milliseconds: 300);
+  Timer? _typing;
+  int _asked = 0;
+  String _session = const Uuid().v4();
+  List<PlaceSuggestion> _suggestions = const [];
+  bool _picking = false;
+
+  /// The text a pick put in the field: no suggestions for that until it is
+  /// edited again.
+  String? _picked;
+
+  void _onAddressChanged(String text) {
+    _typing?.cancel();
+    if (text == _picked || !AddressText.worthSearching(text)) {
+      if (_suggestions.isNotEmpty) setState(() => _suggestions = const []);
+      return;
+    }
+    _typing = Timer(_typingPause, () async {
+      final asked = ++_asked;
+      final found = await _places.suggest(
+        text,
+        session: _session,
+        near: AddressText.centreOf([for (final stop in widget.stops) stop.location]),
+      );
+      if (mounted && asked == _asked && _address.text == text) setState(() => _suggestions = found);
+    });
+  }
+
+  Future<void> _pick(PlaceSuggestion suggestion) async {
+    _typing?.cancel();
+    _asked++;
+    setState(() {
+      _suggestions = const [];
+      _picking = true;
+    });
+    final details = await _places.details(suggestion, session: _session);
+    _session = const Uuid().v4(); // a pick ends the session
+    if (!mounted) return;
+    final address =
+        details?.address ??
+        [suggestion.mainText, suggestion.secondaryText].where((part) => part.isNotEmpty).join(', ');
+    final name = details?.name ?? (suggestion.business ? suggestion.mainText : null);
+    setState(() {
+      _picking = false;
+      _picked = address.length > NewStop.maxAddressLength
+          ? address.substring(0, NewStop.maxAddressLength)
+          : address;
+      _address.text = _picked!;
+      if (name != null && _name.text.trim().isEmpty) {
+        _name.text = name.length > NewStop.maxNameLength ? name.substring(0, NewStop.maxNameLength) : name;
+      }
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -61,6 +123,7 @@ class _AddStopSheetState extends State<_AddStopSheet> {
 
   @override
   void dispose() {
+    _typing?.cancel();
     _address.dispose();
     _name.dispose();
     _phone.dispose();
@@ -136,14 +199,27 @@ class _AddStopSheetState extends State<_AddStopSheet> {
               textCapitalization: TextCapitalization.words,
               textInputAction: TextInputAction.next,
               maxLength: NewStop.maxAddressLength,
-              decoration: const InputDecoration(
+              onChanged: _onAddressChanged,
+              decoration: InputDecoration(
                 labelText: 'Address',
-                hintText: 'e.g. 12 Gordon Rd, Mosgiel',
-                prefixIcon: Icon(Icons.place_outlined),
-                border: OutlineInputBorder(),
+                hintText: PlacesClient.available
+                    ? 'Start typing an address or a business'
+                    : 'e.g. 12 Gordon Rd, Mosgiel',
+                prefixIcon: const Icon(Icons.place_outlined),
+                suffixIcon: _picking
+                    ? const Padding(
+                        padding: EdgeInsets.all(14),
+                        child: SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      )
+                    : null,
+                border: const OutlineInputBorder(),
                 counterText: '',
               ),
             ),
+            if (_suggestions.isNotEmpty) _SuggestionList(suggestions: _suggestions, onPick: _pick),
             const SizedBox(height: 12),
             TextField(
               controller: _name,
@@ -240,6 +316,47 @@ class _AddStopSheetState extends State<_AddStopSheet> {
             PrimaryButton(label: _sending ? 'Finding the address…' : 'Add stop', onPressed: _sending ? null : _send),
           ],
         ),
+      ),
+    );
+  }
+}
+
+
+/// The suggestions under the address field, as in a maps app: the street or
+/// business in bold, the rest of the address under it.
+class _SuggestionList extends StatelessWidget {
+  const _SuggestionList({required this.suggestions, required this.onPick});
+
+  final List<PlaceSuggestion> suggestions;
+  final void Function(PlaceSuggestion) onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: const EdgeInsets.only(top: 4),
+      elevation: 3,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (final suggestion in suggestions)
+            ListTile(
+              dense: true,
+              leading: Icon(
+                suggestion.business ? Icons.storefront_outlined : Icons.place_outlined,
+                color: AppColors.brand,
+              ),
+              title: Text(
+                suggestion.mainText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: suggestion.secondaryText.isEmpty
+                  ? null
+                  : Text(suggestion.secondaryText, maxLines: 1, overflow: TextOverflow.ellipsis),
+              onTap: () => onPick(suggestion),
+            ),
+        ],
       ),
     );
   }

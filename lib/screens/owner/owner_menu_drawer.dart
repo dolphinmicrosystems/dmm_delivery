@@ -49,7 +49,7 @@ class OwnerMenuDrawer extends StatelessWidget {
             _MenuItem(
               icon: Icons.settings_outlined,
               title: 'Settings',
-              subtitle: 'Account, invitation deadline, sign out',
+              subtitle: 'Account, notifications, drivers, sign out',
               onTap: () {
                 AppLog.owner('menu -> Settings');
                 Navigator.of(context).pop();

@@ -7,6 +7,7 @@ import '../widgets/section_label.dart';
 import 'cards/account_card.dart';
 import 'cards/business_card.dart';
 import 'cards/driver_alerts_card.dart';
+import 'cards/each_driver_alerts_card.dart';
 import 'cards/invitation_deadline_card.dart';
 import 'cards/stop_time_card.dart';
 import 'cards/switch_setting_card.dart';
@@ -15,8 +16,9 @@ import '../util/app_version.dart';
 
 /// Reached from the owner's hamburger menu: their account, and every setting,
 /// one card each (`cards/`), grouped under a label. The settings themselves
-/// are read and written by [SettingsStore]. The driver roster is not here: it
-/// is the Drivers tab.
+/// are read and written by [SettingsStore], including each driver's alerts
+/// (also on that driver's page). The driver roster is not here: it is the
+/// Drivers tab.
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key, required this.authState});
 
@@ -56,6 +58,10 @@ class SettingsScreen extends StatelessWidget {
           const SectionLabel('Notifications'),
           const SizedBox(height: 8),
           DriverAlertsCard(settings: settings),
+          const SizedBox(height: 24),
+          const SectionLabel('Each driver'),
+          const SizedBox(height: 8),
+          EachDriverAlertsCard(authState: authState, settings: settings),
           const SizedBox(height: 24),
           const SectionLabel('Delivery times'),
           const SizedBox(height: 8),

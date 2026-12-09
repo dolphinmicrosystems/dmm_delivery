@@ -40,7 +40,13 @@ void main() {
       const off = LatLng(-45.8791, 170.5035); // ~100 m off
       final progress = TurnByTurn.progress(route(), off);
 
-      final pose = VanMotion.target(fix: off, phoneHeading: 10, speed: 8, previousHeading: 90, progress: progress);
+      final pose = VanMotion.target(
+        fix: off,
+        phoneHeading: 10,
+        speed: 8,
+        previousHeading: 90,
+        progress: progress,
+      );
 
       expect(pose.point, off);
       expect(pose.heading, 10);

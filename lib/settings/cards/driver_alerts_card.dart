@@ -19,7 +19,7 @@ class DriverAlertsCard extends StatelessWidget {
           title: 'Drivers opening the app',
           subtitle:
               'A notification when any driver opens the app after half an hour or more away. '
-              "Off by default. For just one driver, use the switch on that driver's page.",
+              "Off by default. For just one driver, use Each driver below.",
           value: settings.driverPresenceAlerts(),
           onChanged: settings.setDriverPresenceAlerts,
           what: 'presence alerts',

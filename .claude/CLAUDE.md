@@ -33,7 +33,7 @@ several things that look like bugs (two presence states, no map panel on the boa
   the same flag, so they fail to start until that file exists. Without a key the maps still work, but
   every basemap tile is watermarked — see the CARTO note under Conventions
 - Analyze/lint: `flutter analyze`
-- Run all tests: `flutter test` (397 tests, all passing)
+- Run all tests: `flutter test` (403 tests, all passing)
 - Run a single test file: `flutter test test/run_sheet_review_test.dart`
 - Run one test by name: `flutter test --plain-name 'is independent of stop order'`
 - Format: **don't run `dart format .`** — the repo is written at ~110 columns in the pre-3.7
@@ -121,6 +121,11 @@ RouteMapScreen         → circuits/{roundKey} → delivery_run/{latest} (stream
                          the backend's refresh-run redraws the road and re-times the route
                          "Add stop" (the "+", showAddStopSheet): address, name, phone, instructions, and
                          Automatic (between its nearest stops) or "I'll choose" (after a stop / first).
+                         The address suggests as it is typed (PlacesClient, lib/services/places_client.dart,
+                         tested): Places autocomplete after 3 characters and a 300 ms pause, NZ only, biased
+                         to the route; a pick fills the full address (Place Details) and a business's
+                         name. Needs the app key's places.googleapis.com target (backend maps.tf); any
+                         failure just means no suggestions.
                          StopAdder writes stop_additions/{id}; the backend's add-stop finds the pin
                          (drivers' drop point, else geocoder), places it and answers. Saved at once, also
                          on the review screen (inserted at the answered position). It stays on the route
@@ -166,6 +171,9 @@ SettingsScreen         → (menu; lib/settings/) user_profiles/{uid}, the accoun
                          an unlearned address costs in every estimate)
                          + app_settings/{owner}.invitation_ttl_days (the invitation deadline: how long
                          a driver has to accept; says on screen that it stops mattering once they sign in)
+                         + "Each driver" (EachDriverAlertsCard, tested): every signed-in driver's
+                           "Live track" and "Opens the app" switches in one place - the same
+                           user_settings fields as the switches on each driver's page
 OwnerProfileScreen     → user_profiles/{uid} — name/age/gender/phone, placeholder data
 ```
 
