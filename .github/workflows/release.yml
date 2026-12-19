@@ -46,10 +46,11 @@ jobs:
           UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
           UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
           UPLOAD_KEY_PASSWORD: ${{ secrets.UPLOAD_KEY_PASSWORD }}
+          UPLOAD_KEY_ALIAS: ${{ secrets.UPLOAD_KEY_ALIAS }}
           DART_DEFINES_JSON: ${{ secrets.DART_DEFINES_JSON }}
         run: |
           # Without the key, Gradle would quietly sign with the debug key instead.
-          for name in UPLOAD_KEYSTORE_BASE64 UPLOAD_KEYSTORE_PASSWORD UPLOAD_KEY_PASSWORD DART_DEFINES_JSON; do
+          for name in UPLOAD_KEYSTORE_BASE64 UPLOAD_KEYSTORE_PASSWORD UPLOAD_KEY_PASSWORD UPLOAD_KEY_ALIAS DART_DEFINES_JSON; do
             if [[ -z "${!name}" ]]; then echo "::error::The secret $name is not set."; exit 1; fi
           done
           umask 077
@@ -59,7 +60,7 @@ jobs:
           {
             printf 'storeFile=%s\n' "$RUNNER_TEMP/upload.jks"
             printf 'storePassword=%s\n' "${UPLOAD_KEYSTORE_PASSWORD//\\/\\\\}"
-            printf 'keyAlias=upload\n'
+            printf 'keyAlias=%s\n' "$UPLOAD_KEY_ALIAS"
             printf 'keyPassword=%s\n' "${UPLOAD_KEY_PASSWORD//\\/\\\\}"
           } > android/key.properties
 
