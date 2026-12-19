@@ -26,6 +26,31 @@ The build number is Play's `versionCode`. Play rejects any upload whose number
 it has seen before, so it only ever goes up. `tool/release.sh` sets both parts,
 so don't edit them by hand.
 
+## Automatic releases (GitHub Actions)
+
+Work on `dev`, open a pull request into `prod`, and merge it. `.github/workflows/checks.yml`
+tests every push to `dev` and every pull request; `release.yml` runs on each merge into `prod`:
+analyze, test, build, sign, upload to Play.
+
+It stays off until it is set up, in the repo's **Settings → Secrets and variables → Actions**:
+
+| Kind | Name | What it is |
+|---|---|---|
+| Secret | `UPLOAD_KEYSTORE_BASE64` | the upload key, as `base64 -w0 <file>` |
+| Secret | `UPLOAD_KEYSTORE_PASSWORD` | `storePassword` in `android/key.properties` |
+| Secret | `UPLOAD_KEY_PASSWORD` | `keyPassword` in `android/key.properties` |
+| Secret | `UPLOAD_KEY_ALIAS` | `keyAlias` in `android/key.properties` |
+| Secret | `DART_DEFINES_JSON` | the contents of `dart_defines.json` |
+| Variable | `GCP_WORKLOAD_IDENTITY_PROVIDER` | how GitHub signs in to Google Cloud |
+| Variable | `PLAY_TRACK` | `closed` if unset; `production` once Play allows it |
+| Variable | `RELEASE_ENABLED` | `true` switches releases on |
+
+- **Version:** edit only the `1.5.0` part of `version:` in `pubspec.yaml`. The build number is
+  set by the workflow (100 + the run number).
+- **Once this is on, don't upload with `tool/release.sh` too.** Its build numbers are lower than
+  the workflow's, and Play won't give people a lower one.
+- **When a change needs both repos,** merge the backend into its `prod` first.
+
 ## Testing tracks
 
 | `--track` | Play Console name | Who gets it | Review |
