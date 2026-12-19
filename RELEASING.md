@@ -39,6 +39,7 @@ It stays off until it is set up, in the repo's **Settings → Secrets and variab
 | Secret | `UPLOAD_KEYSTORE_BASE64` | the upload key, as `base64 -w0 <file>` |
 | Secret | `UPLOAD_KEYSTORE_PASSWORD` | `storePassword` in `android/key.properties` |
 | Secret | `UPLOAD_KEY_PASSWORD` | `keyPassword` in `android/key.properties` |
+| Secret | `UPLOAD_KEY_ALIAS` | `keyAlias` in `android/key.properties` |
 | Secret | `DART_DEFINES_JSON` | the contents of `dart_defines.json` |
 | Variable | `GCP_WORKLOAD_IDENTITY_PROVIDER` | how GitHub signs in to Google Cloud |
 | Variable | `PLAY_TRACK` | `closed` if unset; `production` once Play allows it |
