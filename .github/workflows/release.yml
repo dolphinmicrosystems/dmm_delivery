@@ -1,0 +1,103 @@
+# Put it live: every merge into prod is checked, built, signed and uploaded to
+# Google Play. One-time setup and the settings used here: RELEASING.md, "Automatic
+# releases". Does nothing until the repository variable RELEASE_ENABLED is "true".
+#
+# This repository is public, so its Actions logs are too: never print a secret,
+# and never attach the signed bundle as an artifact.
+name: Release
+
+on:
+  push:
+    branches: [prod]
+
+permissions:
+  contents: read
+  id-token: write # lets GitHub sign in to Google Cloud without a key file
+
+# One release at a time; never cancel one halfway through an upload.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: vars.RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: 3.47.0
+          cache: true
+
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze
+      - run: flutter test
+
+      - name: Put the signing key and app keys in place
+        env:
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+          UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
+          UPLOAD_KEY_PASSWORD: ${{ secrets.UPLOAD_KEY_PASSWORD }}
+          DART_DEFINES_JSON: ${{ secrets.DART_DEFINES_JSON }}
+        run: |
+          # Without the key, Gradle would quietly sign with the debug key instead.
+          for name in UPLOAD_KEYSTORE_BASE64 UPLOAD_KEYSTORE_PASSWORD UPLOAD_KEY_PASSWORD DART_DEFINES_JSON; do
+            if [[ -z "${!name}" ]]; then echo "::error::The secret $name is not set."; exit 1; fi
+          done
+          umask 077
+          base64 -d <<<"$UPLOAD_KEYSTORE_BASE64" > "$RUNNER_TEMP/upload.jks"
+          printf '%s' "$DART_DEFINES_JSON" > dart_defines.json
+          # A backslash is an escape character in a .properties file.
+          {
+            printf 'storeFile=%s\n' "$RUNNER_TEMP/upload.jks"
+            printf 'storePassword=%s\n' "${UPLOAD_KEYSTORE_PASSWORD//\\/\\\\}"
+            printf 'keyAlias=upload\n'
+            printf 'keyPassword=%s\n' "${UPLOAD_KEY_PASSWORD//\\/\\\\}"
+          } > android/key.properties
+
+      # The version people see (1.5.0) is pubspec.yaml's. The build number goes up
+      # by itself; it starts at 101 to stay clear of the ones release.sh used.
+      - name: Work out the version
+        id: version
+        run: |
+          name=$(sed -n 's/^version: *\([0-9.]*\)+.*/\1/p' pubspec.yaml)
+          if [[ -z "$name" ]]; then echo "::error::No version in pubspec.yaml."; exit 1; fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "build=$((100 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+
+      - name: Build the App Bundle
+        env:
+          BUILD_NAME: ${{ steps.version.outputs.name }}
+          BUILD_NUMBER: ${{ steps.version.outputs.build }}
+        run: >
+          flutter build appbundle --release
+          --dart-define-from-file=dart_defines.json
+          --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER"
+
+      - name: Sign in to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+
+      - name: Upload to Google Play
+        env:
+          BUILD_NAME: ${{ steps.version.outputs.name }}
+          BUILD_NUMBER: ${{ steps.version.outputs.build }}
+          PLAY_TRACK: ${{ vars.PLAY_TRACK || 'closed' }}
+        run: |
+          tool/play_upload.sh \
+            --bundle build/app/outputs/bundle/release/app-release.aab \
+            --track "$PLAY_TRACK" --name "$BUILD_NAME ($BUILD_NUMBER)"
+          echo "Released $BUILD_NAME ($BUILD_NUMBER) to $PLAY_TRACK." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the keys
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.jks" android/key.properties dart_defines.json
