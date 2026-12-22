@@ -3,7 +3,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
-import '../../config/infra_config.dart';
+import '../../config/local_backend.dart';
 import '../../models/route_name.dart';
 import '../../services/route_renamer.dart';
 import '../../state/auth_state.dart';
@@ -169,7 +169,7 @@ class _UploadRunSheetScreenState extends State<UploadRunSheetScreen> {
     // trigger ever fires - the previous object-not-found bug was exactly a
     // wrong bucket, so log the destination before the write, not after.
     AppLog.owner('uploading run sheet', {
-      'bucket': InfraConfig.runSheetsBucket,
+      'bucket': Backend.runSheetsBucket,
       'path': '$roundKey/$uploadId.pdf',
       'bytes': bytes.length,
       'ownerUid': ownerUid,
@@ -177,7 +177,7 @@ class _UploadRunSheetScreenState extends State<UploadRunSheetScreen> {
 
     setState(() => _uploadProgress = 0);
 
-    final task = FirebaseStorage.instanceFor(bucket: InfraConfig.runSheetsBucket)
+    final task = FirebaseStorage.instanceFor(bucket: Backend.runSheetsBucket)
         .ref('$roundKey/$uploadId.pdf')
         .putData(
           bytes,
@@ -206,7 +206,7 @@ class _UploadRunSheetScreenState extends State<UploadRunSheetScreen> {
       AppLog.owner('run sheet upload complete', {'uploadId': uploadId, 'roundKey': roundKey});
     } catch (e, s) {
       AppLog.owner.error('run sheet upload failed', e, s, {
-        'bucket': InfraConfig.runSheetsBucket,
+        'bucket': Backend.runSheetsBucket,
         'path': '$roundKey/$uploadId.pdf',
       });
       // Clearing the progress brings the button back: a failed upload with

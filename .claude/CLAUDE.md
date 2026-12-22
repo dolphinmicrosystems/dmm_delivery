@@ -52,6 +52,14 @@ several things that look like bugs (two presence states, no map panel on the boa
   SHA-1 must be in the backend's `firebase_apps.tf` and `maps.tf` and in `GOOGLE_MAP_TILES_ANDROID_CERT`, or
   Google sign-in and the Google basemaps fail on Play installs
 - Regenerate environment config: `GCP_PROJECT_ID=i-destiny-428904-s2 ./tool/generate_infra_config.sh`
+- **Local testing against the Firebase emulators** (guide: `../dmm-delivery-app/docs/local-testing.md`):
+  `flutter run --dart-define-from-file=dart_defines.json --dart-define=USE_EMULATORS=true` (launch setting
+  "Blue Dot - Local emulators"). `lib/config/local_backend.dart` points Auth, Firestore and Storage at
+  `10.0.2.2` (`EMULATOR_HOST` overrides), replaces Google's picker with a test-account sheet
+  (`local_account_sheet.dart`), and signs out a saved session from the other kind of build. Bucket and
+  driver-access reads go through **`Backend.*`**, not `InfraConfig.*`, so they follow the switch. Debug builds
+  allow cleartext http (`android/app/src/debug/AndroidManifest.xml`) for the emulators. Maestro:
+  `tool/e2e.sh --local [--build]`.
 
 Lints come from `package:flutter_lints/flutter.yaml`; the analyzer excludes `build/**` and every
 platform directory (`android/**`, `ios/**`, `web/**`, …).

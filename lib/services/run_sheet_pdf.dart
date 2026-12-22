@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 
-import '../config/infra_config.dart';
+import '../config/local_backend.dart';
 import '../util/app_log.dart';
 
 /// The original run-sheet PDF the owner uploaded, opened in the phone's own
@@ -67,7 +67,7 @@ class RunSheetPdf {
       }
       say('Getting the run sheet...');
       final bytes = await FirebaseStorage.instanceFor(
-        bucket: InfraConfig.runSheetsBucket,
+        bucket: Backend.runSheetsBucket,
       ).ref(path).getData(_maxBytes);
       if (bytes == null) {
         say("Couldn't get the run sheet.");

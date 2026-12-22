@@ -52,10 +52,12 @@
 
 import 'package:flutter/material.dart';
 
+import '../../config/local_backend.dart';
 import '../../state/auth_state.dart';
 import '../../theme/app_colors.dart';
 import '../../util/app_log.dart';
 import '../../widgets/primary_button.dart';
+import 'local_account_sheet.dart';
 
 /// The Google sign-in step, *pushed* on top of AuthGate by RoleSelectScreen
 /// rather than swapped in by AuthGate itself.
@@ -194,11 +196,18 @@ class _SignInScreenState extends State<SignInScreen> {
                 isLoading
                     ? const Center(child: CircularProgressIndicator())
                     : PrimaryButton(
-                        label: 'Continue with Google',
+                        label: LocalBackend.enabled ? 'Sign in (local test account)' : 'Continue with Google',
                         icon: Icons.g_mobiledata_rounded,
-                        onPressed: () {
+                        onPressed: () async {
                           AppLog.auth('Continue with Google tapped', {'isOwnerPath': isOwnerPath});
-                          authState.signInWithGoogle(chosen: isOwnerPath ? AuthRole.owner : AuthRole.driver);
+                          final chosen = isOwnerPath ? AuthRole.owner : AuthRole.driver;
+                          if (!LocalBackend.enabled) {
+                            authState.signInWithGoogle(chosen: chosen);
+                            return;
+                          }
+                          final account = await showLocalAccountSheet(context, owner: isOwnerPath);
+                          if (account == null) return;
+                          authState.signInWithGoogle(chosen: chosen, localAccount: account);
                         },
                       ),
               ],
