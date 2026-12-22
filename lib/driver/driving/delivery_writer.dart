@@ -4,7 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:geolocator/geolocator.dart';
 
-import '../../config/infra_config.dart';
+import '../../config/local_backend.dart';
 import '../../util/app_log.dart';
 
 /// Every write the driving screen makes, in the exact shapes firestore.rules
@@ -34,7 +34,7 @@ class DeliveryWriter {
       _run.collection('delivery_stop').doc(stopId);
 
   /// Whether this build knows where photos go (InfraConfig).
-  static bool get photosAvailable => InfraConfig.podPhotosBucket.isNotEmpty;
+  static bool get photosAvailable => Backend.podPhotosBucket.isNotEmpty;
 
   Future<void> start() async {
     AppLog.auth('driving: start run', {'runId': runId});
@@ -79,12 +79,12 @@ class DeliveryWriter {
     String? photoUrl;
     if (photo != null && photosAvailable) {
       final path = '$ownerUid/$runId/$stopId.jpg';
-      final ref = FirebaseStorage.instanceFor(bucket: InfraConfig.podPhotosBucket).ref(path);
+      final ref = FirebaseStorage.instanceFor(bucket: Backend.podPhotosBucket).ref(path);
       await ref.putData(
         photo,
         SettableMetadata(contentType: 'image/jpeg', customMetadata: {'run_id': runId, 'stop_id': stopId}),
       );
-      photoUrl = '${InfraConfig.podPhotosBucket}/$path';
+      photoUrl = '${Backend.podPhotosBucket}/$path';
     }
     AppLog.auth('driving: delivered', {
       'stopId': stopId,

@@ -1,7 +1,7 @@
 # From the driver's Home tab, opens today's test run and starts navigating.
 appId: com.delivery.dmm_delivery
 ---
-- tapOn: "Home"
+- tapOn: "(?s)Home.*"   # the tab reads "Home" and "Tab 1 of 4" as one element
 - tapOn: "Start run|Drive"
 - runFlow:
     when:

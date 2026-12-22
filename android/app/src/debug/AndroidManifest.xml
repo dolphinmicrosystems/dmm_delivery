@@ -4,4 +4,8 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Debug builds only: the local Firebase emulators and the local backend
+         (lib/config/local_backend.dart) are plain http on the laptop
+         (10.0.2.2 from an Android emulator). Release builds keep cleartext off. -->
+    <application android:usesCleartextTraffic="true"/>
 </manifest>

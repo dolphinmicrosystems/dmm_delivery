@@ -3,7 +3,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import 'config/infra_config.dart';
+import 'config/local_backend.dart';
 import 'firebase_options.dart';
 import 'notifications/notification_router.dart';
 import 'notifications/push_notifications.dart';
@@ -19,6 +19,8 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final options = DefaultFirebaseOptions.currentPlatform;
   await Firebase.initializeApp(options: options);
+  // --dart-define=USE_EMULATORS=true: Auth, Firestore and Storage on the laptop instead.
+  await LocalBackend.connect();
   // Crashes and caught errors from release builds (off in debug).
   await CrashReporting.start();
   // Before runApp, as Firebase requires: draws the live run notification
@@ -30,7 +32,8 @@ void main() async {
   AppLog.auth('Firebase initialized', {
     'projectId': options.projectId,
     'appId': options.appId,
-    'runSheetsBucket': InfraConfig.runSheetsBucket,
+    'runSheetsBucket': Backend.runSheetsBucket,
+    'localEmulators': LocalBackend.enabled,
   });
   runApp(const MyApp());
 }

@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 
-import '../config/infra_config.dart';
+import '../config/local_backend.dart';
 import '../util/app_log.dart';
 
 /// Thrown when removing or restoring a driver doesn't go through. Carries a
@@ -68,7 +68,7 @@ class DriverAccessApi {
   Future<DriverAccessResult> restore(String email) => _post(email, 'restore');
 
   Future<DriverAccessResult> _post(String email, String action) async {
-    if (InfraConfig.driverAccessUrl.isEmpty) {
+    if (Backend.driverAccessUrl.isEmpty) {
       // The generator leaves this empty when the function isn't deployed in
       // the target project. Saying so beats a Uri.parse('') failing later as
       // an unrelated-looking network error.
@@ -89,7 +89,7 @@ class DriverAccessApi {
     try {
       response = await _client
           .post(
-            Uri.parse(InfraConfig.driverAccessUrl),
+            Uri.parse(Backend.driverAccessUrl),
             headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
             body: jsonEncode({'email': email, 'action': action}),
           )

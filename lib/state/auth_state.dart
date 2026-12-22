@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 import '../config/infra_config.dart';
+import '../config/local_backend.dart';
 import '../driver/driver_presence.dart';
 import '../models/auth_error_message.dart';
 import '../models/driver_invitation.dart';
@@ -146,7 +147,14 @@ class AuthState extends ChangeNotifier {
   /// "Driver", or a driver who tapped "Owner", is signed straight back out
   /// and told which one to pick. Letting it through quietly lands them in a
   /// different app from the one they asked for, which reads as a bug.
-  Future<void> signInWithGoogle({required AuthRole chosen}) async {
+  ///
+  /// With the local emulators ([LocalBackend.enabled]) there is no Google
+  /// account picker: [localAccount] names the account, and the local backend
+  /// gives it a role a moment after it signs in.
+  Future<void> signInWithGoogle({
+    required AuthRole chosen,
+    ({String email, String name})? localAccount,
+  }) async {
     AppLog.auth('signInWithGoogle start', {'statusBefore': status.name, 'chosen': chosen.name});
     _signingIn = true;
     errorMessage = null;
@@ -155,20 +163,14 @@ class AuthState extends ChangeNotifier {
     notifyListeners();
 
     try {
-      if (!_googleSignInReady) {
-        AppLog.auth('initializing GoogleSignIn', {'serverClientId': InfraConfig.googleSignInServerClientId});
-        await _googleSignIn.initialize(serverClientId: InfraConfig.googleSignInServerClientId);
-        _googleSignInReady = true;
-        AppLog.auth('GoogleSignIn initialized');
+      final AuthCredential credential;
+      if (LocalBackend.enabled) {
+        final account = localAccount ?? (throw StateError('local sign-in needs an account'));
+        AppLog.auth('local emulator sign-in', {'chosen': chosen.name});
+        credential = LocalBackend.credential(email: account.email, name: account.name);
+      } else {
+        credential = await _googleCredential();
       }
-      final googleUser = await _googleSignIn.authenticate();
-      AppLog.auth('google account authenticated', {'email': googleUser.email, 'id': googleUser.id});
-      final googleAuth = googleUser.authentication;
-      // A null idToken here yields a credential Firebase silently refuses,
-      // which reads downstream as "signed in but nothing happened" - so log
-      // its presence explicitly rather than the token itself.
-      AppLog.auth('google auth tokens', {'hasIdToken': googleAuth.idToken != null});
-      final credential = GoogleAuthProvider.credential(idToken: googleAuth.idToken);
       final userCredential = await FirebaseAuth.instance.signInWithCredential(credential);
       AppLog.auth('firebase signInWithCredential ok', {
         'uid': userCredential.user?.uid,
@@ -179,7 +181,8 @@ class AuthState extends ChangeNotifier {
       // role claim server-side as part of *this* sign-in, and a stale local
       // token snapshot here would otherwise read back as "no role yet".
       final signedIn = userCredential.user;
-      final refreshed = await signedIn?.getIdTokenResult(true);
+      var refreshed = await signedIn?.getIdTokenResult(true);
+      if (LocalBackend.enabled && signedIn != null) refreshed = await _awaitLocalRole(signedIn, refreshed);
       AppLog.auth('forced token refresh done', {'roleClaim': refreshed?.claims?['role']});
       // Never leave the spinner up: the catch-all below turns this into a message.
       if (signedIn == null || refreshed == null) throw StateError('signed in, but no user or token');
@@ -196,7 +199,7 @@ class AuthState extends ChangeNotifier {
         status = AuthStatus.error;
         _signingIn = false;
         await FirebaseAuth.instance.signOut();
-        await _googleSignIn.signOut();
+        if (!LocalBackend.enabled) await _googleSignIn.signOut();
         notifyListeners();
         return;
       }
@@ -235,6 +238,37 @@ class AuthState extends ChangeNotifier {
     } finally {
       _signingIn = false;
     }
+  }
+
+  /// The Google account picker, then the credential Firebase signs in with.
+  Future<AuthCredential> _googleCredential() async {
+    if (!_googleSignInReady) {
+      AppLog.auth('initializing GoogleSignIn', {'serverClientId': InfraConfig.googleSignInServerClientId});
+      await _googleSignIn.initialize(serverClientId: InfraConfig.googleSignInServerClientId);
+      _googleSignInReady = true;
+      AppLog.auth('GoogleSignIn initialized');
+    }
+    final googleUser = await _googleSignIn.authenticate();
+    AppLog.auth('google account authenticated', {'email': googleUser.email, 'id': googleUser.id});
+    final googleAuth = googleUser.authentication;
+    // A null idToken here yields a credential Firebase silently refuses,
+    // which reads downstream as "signed in but nothing happened" - so log
+    // its presence explicitly rather than the token itself.
+    AppLog.auth('google auth tokens', {'hasIdToken': googleAuth.idToken != null});
+    return GoogleAuthProvider.credential(idToken: googleAuth.idToken);
+  }
+
+  /// The local backend grants roles by watching for new accounts (there is no
+  /// blocking function on the emulator), so the claim arrives a second or two
+  /// after sign-in rather than with it. Waits up to 10 s, then carries on
+  /// with whatever the token says (no role reads as "not set up yet").
+  Future<IdTokenResult?> _awaitLocalRole(User user, IdTokenResult? token) async {
+    for (var i = 0; i < 10 && token?.claims?['role'] == null; i++) {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      token = await user.getIdTokenResult(true);
+    }
+    AppLog.auth('local role claim', {'roleClaim': token?.claims?['role']});
+    return token;
   }
 
   Future<void> signOut() async {
