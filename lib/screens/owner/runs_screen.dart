@@ -16,6 +16,7 @@ import '../../widgets/surface_card.dart';
 import 'owner_run_data.dart';
 import 'run_detail_screen.dart';
 import 'schedule_actions.dart';
+import '../../util/business_clock.dart';
 
 /// The Runs tab: every run - one route's deliveries for one day - split into
 /// Upcoming, Today and Past, with who drives it, when, and how far along it is.
@@ -83,7 +84,7 @@ class _LiveList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
+    final now = BusinessClock.now();
     return RunLiveBuilder(
       ownerUid: authState.ownerUid ?? '',
       runIds: [
@@ -141,7 +142,7 @@ class _RunList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
+    final now = BusinessClock.now();
     final runs = RunListing.sorted(data.runs.where((run) => run.phase(now) == phase), phase);
     // Today and Upcoming also show the days the schedule has a route running
     // but no run sheet yet - "every day" and "Mon, Tue, weekends" as actual

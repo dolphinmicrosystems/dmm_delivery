@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../util/business_clock.dart';
+
 /// Which tab of the Runs screen a run belongs in.
 enum RunPhase { upcoming, today, past }
 
@@ -165,7 +167,8 @@ class RunListing {
     return list;
   }
 
-  static DateTime? _time(Object? raw) => raw is Timestamp ? raw.toDate() : (raw is DateTime ? raw : null);
+  static DateTime? _time(Object? raw) =>
+      raw is Timestamp ? raw.toDate().onBusinessClock : (raw is DateTime ? raw : null);
 }
 
 /// The run sheet's own date format, "25/09/2026" (day first) - as the parser

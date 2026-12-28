@@ -1,3 +1,4 @@
+import '../util/business_clock.dart';
 import 'driver_stats.dart' show relativeDayLabel;
 import 'route_assignment.dart';
 import 'run_time.dart';
@@ -41,7 +42,7 @@ class RouteCardSchedule {
 
   static RouteCardSchedule of(List<RouteAssignment> rows, DateTime now) {
     final today = DateTime(now.year, now.month, now.day);
-    DateTime noonIn(int days) => DateTime(today.year, today.month, today.day + days, 12);
+    DateTime noonIn(int days) => BusinessClock.at(today.year, today.month, today.day + days, 12);
     final active = RouteAssignment.activeAt(rows, now);
 
     if (active == null || active.isUnassignment) {

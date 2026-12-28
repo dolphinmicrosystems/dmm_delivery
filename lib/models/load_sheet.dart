@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../util/business_clock.dart';
 import 'run_stop.dart';
 
 enum LoadChangeKind {
@@ -59,7 +60,7 @@ class LoadChange {
       delta: delta,
       note: (data['note'] as String?)?.trim().isEmpty ?? true ? null : (data['note'] as String).trim(),
       byName: data['by_name'] as String?,
-      at: at is Timestamp ? at.toDate() : (at is DateTime ? at : null),
+      at: at is Timestamp ? at.toDate().onBusinessClock : (at is DateTime ? at : null),
     );
   }
 

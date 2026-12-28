@@ -11,6 +11,7 @@ import '../../settings/settings_screen.dart';
 import '../../state/auth_state.dart';
 import '../../theme/app_colors.dart';
 import '../../util/app_log.dart';
+import '../../util/business_clock.dart';
 import '../../widgets/greeting_header.dart';
 import '../../widgets/run_timing_pill.dart';
 import '../../widgets/section_label.dart';
@@ -52,7 +53,7 @@ class OwnerHomeScreen extends StatelessWidget {
     AppLog.owner('OwnerHomeScreen build', {'uid': authState.user?.uid, 'role': authState.role?.name});
     final ownerUid = authState.ownerUid;
     if (ownerUid == null) return const SizedBox.shrink();
-    final now = DateTime.now();
+    final now = BusinessClock.now();
     final today = DateTime(now.year, now.month, now.day);
     return OwnerRunDataBuilder(
       authState: authState,
@@ -119,7 +120,7 @@ class _InvitationsAndPresence extends StatelessWidget {
           if (presenceSnap.hasError) {
             AppLog.owner.error('presence stream failed', presenceSnap.error, presenceSnap.stackTrace);
           }
-          final now = DateTime.now();
+          final now = BusinessClock.now();
           final invitations = [
             for (final doc
                 in invitationsSnap.data?.docs ?? const <QueryDocumentSnapshot<Map<String, dynamic>>>[])

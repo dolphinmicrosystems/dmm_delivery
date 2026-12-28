@@ -11,6 +11,7 @@ import '../models/driver_invitation.dart';
 import '../models/owner_profile.dart';
 import '../notifications/push_notifications.dart';
 import '../observability/crash_reporting.dart';
+import '../services/business_clock_sync.dart';
 import '../util/app_log.dart';
 
 /// Who the signed-in Firebase user is, per the `role` custom claim the
@@ -91,6 +92,7 @@ class AuthState extends ChangeNotifier {
       this.user = null;
       role = null;
       ownerUid = null;
+      BusinessClockSync.follow(null);
       // A refused sign-in signs out on purpose; keep its message on screen.
       // AuthGate shows the same screen for `error` as for `signedOut`.
       if (status != AuthStatus.error) status = AuthStatus.signedOut;
@@ -121,6 +123,8 @@ class AuthState extends ChangeNotifier {
     // firestore.rules compares it - so a session without it can read nothing,
     // which is the correct outcome for a token that predates this claim.
     ownerUid = token.claims?['owner_uid'] as String?;
+    // Days and times on the business's clock (its Settings time zone).
+    BusinessClockSync.follow(ownerUid, onChange: notifyListeners);
     // The full claim set matters here, not just `role`: a missing role claim
     // is the difference between "signed in" and the needsRole dead-end, and
     // it's worth seeing exactly what the backend actually returned.

@@ -15,8 +15,8 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../models/business_profile.dart';
 import '../../models/delivery_estimate.dart';
 import '../../models/road_legs.dart';
-import '../../models/run_stop.dart';
 import '../../models/run_listing.dart';
+import '../../models/run_stop.dart';
 import '../../models/run_time.dart';
 import '../../models/run_timing.dart';
 import '../../services/business_profile_store.dart';
@@ -24,6 +24,7 @@ import '../../settings/settings_store.dart';
 import '../../state/auth_state.dart';
 import '../../theme/app_colors.dart';
 import '../../util/app_log.dart';
+import '../../util/business_clock.dart';
 import '../../widgets/basemap.dart';
 import '../../widgets/basemap_attribution.dart';
 import '../../widgets/route_preview_map.dart';
@@ -35,8 +36,8 @@ import 'delivery_writer.dart';
 import 'driving_logic.dart';
 import 'nav_notice.dart';
 import 'photo_stamp.dart';
-import 'run_heartbeat.dart';
 import 'routes_client.dart';
+import 'run_heartbeat.dart';
 import 'turn_by_turn.dart';
 import 'van_motion.dart';
 import 'voice_guide.dart';
@@ -241,7 +242,7 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
   /// under way. This screen is the heartbeat, so it is never "no signal" here.
   RunTiming? get _timing {
     if (!_started || _finished) return null;
-    final now = DateTime.now();
+    final now = BusinessClock.now();
     return RunTiming.of(
       run: RunListing.fromMap(widget.runId, _run),
       startTime: widget.startTime,
@@ -414,7 +415,7 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
       final last = await Geolocator.getLastKnownPosition();
       // Only a recent one: an old fix may be from another place entirely.
       final fresh =
-          last != null && DateTime.now().difference(last.timestamp).abs() < const Duration(minutes: 2);
+          last != null && BusinessClock.now().difference(last.timestamp).abs() < const Duration(minutes: 2);
       if (fresh && mounted && _position == null) _onPosition(last);
     } catch (error, stack) {
       AppLog.auth.error('location setup failed', error, stack);
@@ -465,7 +466,7 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
       stopName: name,
       number: _stops.indexOf(stop) + 1,
       total: _stops.length,
-      now: DateTime.now(),
+      now: BusinessClock.now(),
       atStop: atStop,
       items: stop.stop.itemsSummary,
       metersToTurn: progress?.metersToTurn,
@@ -562,7 +563,7 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
       progress: progress,
     );
     _heading = target.heading;
-    final now = DateTime.now(), last = _lastFixAt;
+    final now = BusinessClock.now(), last = _lastFixAt;
     _lastFixAt = now;
     final from = _pose.value;
     if (from == null || last == null) {
@@ -681,10 +682,10 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
   Future<void> _fetchRoute(_Stop stop, LatLng here, double heading, {bool reroute = false}) async {
     final last = _navRequestedAt;
     final gap = reroute ? TurnByTurn.rerouteGap : const Duration(seconds: 10);
-    final tooSoon = last != null && DateTime.now().difference(last) < gap;
+    final tooSoon = last != null && BusinessClock.now().difference(last) < gap;
     if (_navLoading || tooSoon) return;
     _navLoading = true;
-    _navRequestedAt = DateTime.now();
+    _navRequestedAt = BusinessClock.now();
     AppLog.auth('directions: requesting', {'stopId': stop.id, 'reroute': reroute, 'located': stop.located});
     if (mounted && _nav == null) setState(() => _navStatus = 'Getting directions...');
     try {
@@ -817,7 +818,7 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
         photo = await PhotoStamp.stamp(
           await picked.readAsBytes(),
           PhotoStamp.linesFor(
-            takenAt: DateTime.now(),
+            takenAt: BusinessClock.now(),
             routeName: widget.routeName,
             stopNumber: _stops.indexOf(stop) + 1,
             stopCount: _stops.length,
@@ -993,7 +994,7 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
       items: stop.stop.items,
       instructions: stop.stop.instructions,
       phone: stop.data['phone'] as String?,
-      deliveredAt: (stop.data['delivered_at'] as Timestamp?)?.toDate().toLocal(),
+      deliveredAt: (stop.data['delivered_at'] as Timestamp?)?.toDate().onBusinessClock,
       photoUrl: stop.data['pod_photo_url'] as String?,
       // Any stop still to do can be the next one, whatever the order says.
       actionLabel: _started && !_finished && !stop.delivered && stop.id != _current?.id
@@ -1693,7 +1694,7 @@ class _DrivePanel extends StatelessWidget {
     if (arrived) return ('At the stop', '', AppColors.success);
     final time = roadTime, road = roadMeters;
     if (time != null && road != null) {
-      final arrive = DateTime.now().add(time);
+      final arrive = BusinessClock.now().add(time);
       final minutes = (time.inSeconds / 60).ceil();
       return (
         minutes < 60 ? '$minutes min' : '${minutes ~/ 60} h ${minutes % 60} min',

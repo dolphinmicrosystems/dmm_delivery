@@ -255,6 +255,15 @@ markers itself via `flutter_map`; every map draws `BasemapLayer` (see Basemaps b
 
 ## Conventions and traps
 
+- **Days and times are on the business's clock, not the phone's** (`lib/util/business_clock.dart`). The owner's
+  Settings time zone (`business_profile/{owner}.timezone`) is followed by `BusinessClockSync`, started from
+  `AuthState` (which redraws when it changes). Use `BusinessClock.now()` instead of `DateTime.now()`,
+  `moment.onBusinessClock` instead of `.toLocal()`, and `BusinessClock.at(y, m, d, h, min)` whenever a date
+  built from parts is a real moment (midday on a run's day, a start time, the midnight a schedule row takes
+  effect: `RouteAssigner` saves picked days through `BusinessClock.startOf`). Plain `DateTime(y, m, d)` stays
+  for calendar keys. Models read Firestore timestamps with `.toDate().onBusinessClock`. With no zone set (tests,
+  before the profile loads) all of these are the phone's clock, as before. The backend decides on the same zone
+  (`domain/business_time.py`); `test/business_clock_test.dart` covers it.
 - **Never upload to the default Firebase Storage bucket.** Only `InfraConfig.runSheetsBucket` has the
   Storage trigger and the owner-only write rule bound to it; the default bucket silently never processes.
 - **CARTO basemaps need an API key, and say so in ink rather than in an error.** Since August 2026 an

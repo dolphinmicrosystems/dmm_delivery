@@ -9,6 +9,7 @@ import '../models/route_assignment.dart';
 import '../models/run_time.dart';
 import '../state/auth_state.dart';
 import '../theme/app_colors.dart';
+import '../util/business_clock.dart';
 import 'primary_button.dart';
 import 'section_label.dart';
 
@@ -217,7 +218,7 @@ class _ScheduleRunSheetState extends State<_ScheduleRunSheet> {
     if (day == null) {
       // The route's usual start already gone today (opened in the
       // afternoon for a morning run): start from tomorrow instead.
-      return startHasPassed(today, widget.current?.startTime, DateTime.now())
+      return startHasPassed(today, widget.current?.startTime, BusinessClock.now())
           ? today.add(const Duration(days: 1))
           : today;
     }
@@ -227,10 +228,10 @@ class _ScheduleRunSheetState extends State<_ScheduleRunSheet> {
 
   /// The chosen day is today and its start time has already gone by: a run
   /// nobody can drive, which the backend would also count late at once.
-  bool get _startPassed => startHasPassed(_firstRunDay, _startTime, DateTime.now());
+  bool get _startPassed => startHasPassed(_firstRunDay, _startTime, BusinessClock.now());
 
   static DateTime _today() {
-    final now = DateTime.now();
+    final now = BusinessClock.now();
     // Midnight, not now: "from today" has to cover a run confirmed at 5am.
     return DateTime(now.year, now.month, now.day);
   }
@@ -295,7 +296,7 @@ class _ScheduleRunSheetState extends State<_ScheduleRunSheet> {
     chosenDate: _date,
     dateChosen: _dateChosen,
     oneDay: _oneDay,
-    now: DateTime.now(),
+    now: BusinessClock.now(),
   );
 
   /// "Remove Sonia from this route" when it takes effect today, else the day.
@@ -510,7 +511,7 @@ class _ScheduleRunSheetState extends State<_ScheduleRunSheet> {
 /// "Fri 16 Oct".
 String _dayName(DateTime day) {
   const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  return '${weekdays[day.weekday - 1]} ${formatShortDate(day, thisYear: DateTime.now().year)}';
+  return '${weekdays[day.weekday - 1]} ${formatShortDate(day, thisYear: BusinessClock.now().year)}';
 }
 
 /// M T W T F S S, each a toggle; at least one stays on. Quick picks for
@@ -726,7 +727,7 @@ class _DriverPicker extends StatelessWidget {
         if (!snapshot.hasData) {
           return const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator()));
         }
-        final now = DateTime.now();
+        final now = BusinessClock.now();
         // Only drivers who have signed in and still work here: nothing can be
         // assigned to an invitation with no uid, or to a removed driver.
         final drivers = [

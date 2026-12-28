@@ -87,7 +87,13 @@ class BusinessCard extends StatelessWidget {
               DropdownButtonFormField<String>(
                 key: ValueKey(country.code),
                 initialValue: profile.timezone,
-                decoration: const InputDecoration(labelText: 'Time zone', border: OutlineInputBorder()),
+                decoration: InputDecoration(
+                  labelText: 'Time zone',
+                  border: const OutlineInputBorder(),
+                  // The whole app - and the backend's reminders and alerts -
+                  // run on this clock (BusinessClock), whatever a phone is set to.
+                  helperText: 'Days and times are shown in ${Country.zoneLabel(profile.timezone)} time',
+                ),
                 items: [
                   for (final zone in country.timezones)
                     DropdownMenuItem(value: zone, child: Text(Country.zoneLabel(zone))),

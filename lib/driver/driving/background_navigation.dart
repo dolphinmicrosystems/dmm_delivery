@@ -7,6 +7,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart'
 
 import '../../theme/app_colors.dart';
 import '../../util/app_log.dart';
+import '../../util/business_clock.dart';
 import 'nav_notice.dart';
 
 /// Keeps a run's navigation going when the driver leaves the app - the home
@@ -45,9 +46,9 @@ class BackgroundNavigation {
   static Future<void> show(NavNotice notice) async {
     if (!Platform.isAndroid || _busy) return;
     if (_running) {
-      if (!shouldUpdate(_shown, _shownAt, notice, DateTime.now())) return;
+      if (!shouldUpdate(_shown, _shownAt, notice, BusinessClock.now())) return;
       _shown = notice;
-      _shownAt = DateTime.now();
+      _shownAt = BusinessClock.now();
       final result = await FlutterForegroundTask.updateService(
         notificationTitle: notice.title,
         notificationText: notice.text,
@@ -84,7 +85,7 @@ class BackgroundNavigation {
       _running = result is ServiceRequestSuccess;
       if (_running) {
         _shown = notice;
-        _shownAt = DateTime.now();
+        _shownAt = BusinessClock.now();
       }
       AppLog.auth('background navigation', {'started': _running});
       if (result case ServiceRequestFailure(:final error)) {

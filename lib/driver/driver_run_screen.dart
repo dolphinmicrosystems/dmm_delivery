@@ -13,8 +13,9 @@ import '../services/depot_locator.dart';
 import '../services/run_sheet_pdf.dart';
 import '../state/auth_state.dart';
 import '../theme/app_colors.dart';
-import '../widgets/pill_badge.dart';
+import '../util/business_clock.dart';
 import '../widgets/map_with_sheet.dart';
+import '../widgets/pill_badge.dart';
 import '../widgets/route_preview_map.dart';
 import '../widgets/run_summary_card.dart';
 import '../widgets/run_track_watcher.dart';
@@ -104,7 +105,7 @@ class _DriverRunScreenState extends State<DriverRunScreen> with RunTrackWatcher 
       ],
       instructions: data['instructions'] as String?,
       phone: data['phone'] as String?,
-      deliveredAt: (data['delivered_at'] as Timestamp?)?.toDate().toLocal(),
+      deliveredAt: (data['delivered_at'] as Timestamp?)?.toDate().onBusinessClock,
       photoUrl: data['pod_photo_url'] as String?,
     );
   }
@@ -156,7 +157,7 @@ class _DriverRunScreenState extends State<DriverRunScreen> with RunTrackWatcher 
                   // Swipe the list down for the whole map; tap a stop for
                   // what to deliver there. This map is the plan; "Drive"
                   // opens the live one - the van, the voice, Arrived.
-                  overlay: listing.phase(DateTime.now()) == RunPhase.today && listing.finished == null
+                  overlay: listing.phase(BusinessClock.now()) == RunPhase.today && listing.finished == null
                       ? FloatingActionButton.extended(
                           heroTag: 'drive',
                           onPressed: () => Navigator.of(context).pushReplacement(
@@ -190,7 +191,7 @@ class _DriverRunScreenState extends State<DriverRunScreen> with RunTrackWatcher 
                   ),
                   children: [
                     // Today's run, not finished: drive it from here.
-                    if (listing.phase(DateTime.now()) == RunPhase.today && listing.finished == null)
+                    if (listing.phase(BusinessClock.now()) == RunPhase.today && listing.finished == null)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
                         child: FilledButton.icon(
@@ -269,15 +270,15 @@ class _Summary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
+    final now = BusinessClock.now();
     final status = listing.status(now);
     final (tone, soft) = runStatusColors(status);
     final estimate = listing.estimatedTotal;
-    final started = listing.started?.toLocal();
-    final finished = listing.finished?.toLocal();
+    final started = listing.started?.onBusinessClock;
+    final finished = listing.finished?.onBusinessClock;
     final took = listing.totalTime;
-    final firstDrop = listing.startedAt?.toLocal();
-    final lastDrop = listing.lastDeliveredAt?.toLocal();
+    final firstDrop = listing.startedAt?.onBusinessClock;
+    final lastDrop = listing.lastDeliveredAt?.onBusinessClock;
 
     final rows = <(String, String)>[
       ('Date', listing.date == null ? 'Not on the sheet' : relativeDayLabel(listing.date, now)),
@@ -361,7 +362,7 @@ class _StopRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDone = data['status'] == 'delivered';
-    final at = (data['delivered_at'] as Timestamp?)?.toDate().toLocal();
+    final at = (data['delivered_at'] as Timestamp?)?.toDate().onBusinessClock;
     final instructions = (data['instructions'] as String?)?.trim();
     return ListTile(
       onTap: onTap,

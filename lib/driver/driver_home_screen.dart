@@ -6,6 +6,7 @@ import '../models/run_time.dart';
 import '../models/run_timing.dart';
 import '../state/auth_state.dart';
 import '../theme/app_colors.dart';
+import '../util/business_clock.dart';
 import '../widgets/greeting_header.dart';
 import '../widgets/run_timing_pill.dart';
 import '../widgets/section_label.dart';
@@ -33,7 +34,7 @@ class DriverHomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
+    final now = BusinessClock.now();
     final cards = DriverSchedule.build(
       driverUid: authState.user!.uid,
       runs: data.runs,
@@ -134,7 +135,7 @@ class _LiveCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final run = card.run!;
-    final started = run.started?.toLocal();
+    final started = run.started?.onBusinessClock;
     // The same "On time" / "12 min late" the owner sees.
     final timing = RunTiming.of(run: run, startTime: card.start, endTime: card.end, now: now);
     final projected = timing.projectedFinish;
@@ -282,7 +283,7 @@ class _NextCard extends StatelessWidget {
   static String? _countdown(DriverRunCard card, DateTime now) {
     final day = card.day, start = parseStartTime(card.start);
     if (day == null || start == null) return null;
-    final at = DateTime(day.year, day.month, day.day, start.hour, start.minute);
+    final at = BusinessClock.at(day.year, day.month, day.day, start.hour, start.minute);
     final left = at.difference(now);
     if (left.isNegative || left > const Duration(hours: 12)) return null;
     return left.inMinutes < 1 ? 'Starts now' : 'Starts in ${DeliveryEstimate.format(left)}';

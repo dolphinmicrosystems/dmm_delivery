@@ -1,3 +1,4 @@
+import '../util/business_clock.dart';
 import 'route_assignment.dart';
 
 /// Who drives each route on one day, from the schedule.
@@ -75,7 +76,7 @@ class WeekRoster {
               for (final MapEntry(key: roundKey, value: name) in routeNames.entries)
                 if (RouteAssignment.activeAt(
                       assignmentsByRoute[roundKey] ?? const [],
-                      DateTime(day.year, day.month, day.day, 12),
+                      BusinessClock.at(day.year, day.month, day.day, 12),
                     )
                     case final active)
                   RosterSlot(

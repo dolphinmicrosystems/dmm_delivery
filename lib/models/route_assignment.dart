@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../util/business_clock.dart';
 import 'run_time.dart';
 
 /// Who drives a route, from when.
@@ -70,7 +71,7 @@ class RouteAssignment {
   final bool off;
 
   /// Whether this row covers [at]'s day of the week.
-  bool appliesOn(DateTime at) => weekdays == null || weekdays!.contains(at.toLocal().weekday);
+  bool appliesOn(DateTime at) => weekdays == null || weekdays!.contains(at.onBusinessClock.weekday);
 
   bool get isUnassignment => driverUid == null;
 
@@ -96,10 +97,11 @@ class RouteAssignment {
       // Epoch rather than null: a row with no date has never taken effect,
       // and the alternative is a nullable field every caller has to guard.
       effectiveFrom:
-          (data['effective_from'] as Timestamp?)?.toDate() ?? DateTime.fromMillisecondsSinceEpoch(0),
+          (data['effective_from'] as Timestamp?)?.toDate().onBusinessClock ??
+          DateTime.fromMillisecondsSinceEpoch(0),
       driverUid: data['driver_uid'] as String?,
       driverName: data['driver_name'] as String?,
-      createdAt: (data['created_at'] as Timestamp?)?.toDate(),
+      createdAt: (data['created_at'] as Timestamp?)?.toDate().onBusinessClock,
       startTime: data['start_time'] as String?,
       endTime: data['end_time'] as String?,
       oneDay: data['one_day'] == true,
@@ -138,10 +140,10 @@ class RouteAssignment {
         : forToday;
   }
 
-  /// The local calendar day - the phone is in New Zealand, where the backend
-  /// also counts days (`DELIVERY_TZ`).
+  /// The business's calendar day (BusinessClock), as the backend counts days
+  /// (domain/business_time.py).
   static DateTime _day(DateTime moment) {
-    final local = moment.toLocal();
+    final local = moment.onBusinessClock;
     return DateTime(local.year, local.month, local.day);
   }
 
@@ -185,7 +187,8 @@ class RouteAssignment {
       final regulars = entry.value.where((a) => !a.oneDay);
       final day = _day(at);
       if ([
-        for (var i = 0; i < 7; i++) activeAt(regulars, DateTime(day.year, day.month, day.day + i, 12)),
+        for (var i = 0; i < 7; i++)
+          activeAt(regulars, BusinessClock.at(day.year, day.month, day.day + i, 12)),
       ].any((active) => active?.driverUid == driverUid && !active!.effectiveFrom.isAfter(at))) {
         current.add(entry.key);
       }
@@ -221,7 +224,7 @@ class RouteAssignment {
     final regular = routeRows.where((a) => !a.oneDay && !isBooking(a));
     final day = _day(booking.effectiveFrom);
     if (booking.oneDay) {
-      final back = activeAt(regular, DateTime(day.year, day.month, day.day, 12));
+      final back = activeAt(regular, BusinessClock.at(day.year, day.month, day.day, 12));
       return (driverUid: back?.driverUid, driverName: back?.driverName, startTime: null, endTime: null);
     }
     final before = activeAt(regular, day.subtract(const Duration(minutes: 1)));

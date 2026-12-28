@@ -1,3 +1,4 @@
+import '../util/business_clock.dart';
 import 'run_listing.dart';
 import 'run_time.dart';
 
@@ -101,7 +102,7 @@ class RunTiming {
       expected = start.add(run.estimatedTotal!);
     }
 
-    final finished = run.finished?.toLocal();
+    final finished = run.finished?.onBusinessClock;
     if (finished != null) {
       final over = expected == null ? null : finished.difference(expected);
       return RunTiming(
@@ -112,7 +113,7 @@ class RunTiming {
     }
     if (day.isBefore(today)) return RunTiming(TimingKind.unfinished, expectedFinish: expected);
 
-    final started = run.started?.toLocal();
+    final started = run.started?.onBusinessClock;
     if (started == null) {
       if (start != null && now.isAfter(start.add(lateStartAfter))) {
         return RunTiming(TimingKind.lateStart, by: now.difference(start), expectedFinish: expected);
@@ -121,13 +122,13 @@ class RunTiming {
     }
 
     if (run.hasLeft) {
-      return RunTiming(TimingKind.left, since: run.driverLeftAt!.toLocal(), expectedFinish: expected);
+      return RunTiming(TimingKind.left, since: run.driverLeftAt!.onBusinessClock, expectedFinish: expected);
     }
 
     final heard = [
       started,
-      ?run.lastDeliveredAt?.toLocal(),
-      ?lastSeen?.toLocal(),
+      ?run.lastDeliveredAt?.onBusinessClock,
+      ?lastSeen?.onBusinessClock,
     ].reduce((a, b) => a.isAfter(b) ? a : b);
     if (now.difference(heard) >= silentAfter) {
       return RunTiming(TimingKind.noSignal, since: heard, expectedFinish: expected);
@@ -151,7 +152,7 @@ class RunTiming {
 
   static DateTime? _at(DateTime day, String? hhmm) {
     final time = parseStartTime(hhmm);
-    return time == null ? null : DateTime(day.year, day.month, day.day, time.hour, time.minute);
+    return time == null ? null : BusinessClock.at(day.year, day.month, day.day, time.hour, time.minute);
   }
 
   static String _minutes(Duration d) {

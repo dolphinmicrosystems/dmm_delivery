@@ -9,6 +9,7 @@ import '../../models/run_listing.dart';
 import '../../models/vehicle.dart';
 import '../../state/auth_state.dart';
 import '../../util/app_log.dart';
+import '../../util/business_clock.dart';
 
 /// Everything the owner's run lists need - the Runs tab and Home's Live now
 /// - gathered once.
@@ -35,10 +36,10 @@ class OwnerRunData {
   ({String? driver, String? driverUid, Vehicle? vehicle, String? startTime, String? endTime}) crewFor(
     RunListing run,
   ) {
-    final day = run.date ?? DateTime.now();
+    final day = run.date ?? BusinessClock.now();
     final scheduled = RouteAssignment.activeAt(
       assignmentsByRoute[run.roundKey] ?? const [],
-      DateTime(day.year, day.month, day.day, 12),
+      BusinessClock.at(day.year, day.month, day.day, 12),
     );
     final uid = run.riderId ?? scheduled?.driverUid;
     return (
@@ -109,7 +110,7 @@ class OwnerRunDataBuilder extends StatelessWidget {
                     for (final doc in circuitsSnap.data!.docs)
                       doc.id: doc.data()['round'] as String? ?? 'Route',
                   };
-                  final now = DateTime.now();
+                  final now = BusinessClock.now();
                   return builder(
                     context,
                     OwnerRunData(
@@ -204,7 +205,8 @@ class _RunLiveBuilderState extends State<RunLiveBuilder> {
                 setState(
                   () => _byChunk[index] = {
                     for (final doc in snap.docs)
-                      if (doc.data()['last_seen_at'] case final Timestamp t) doc.id: t.toDate(),
+                      if (doc.data()['last_seen_at'] case final Timestamp t)
+                        doc.id: t.toDate().onBusinessClock,
                   },
                 );
               },

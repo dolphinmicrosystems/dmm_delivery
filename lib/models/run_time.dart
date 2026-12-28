@@ -1,3 +1,4 @@
+import '../util/business_clock.dart';
 // Start times and expected finishes for scheduled runs.
 //
 // A start time is stored as 24-hour "HH:MM" (`route_assignments.start_time`,
@@ -98,7 +99,7 @@ Duration? windowLength(String? startTime, String? endTime) {
 bool startHasPassed(DateTime day, String? startTime, DateTime now) {
   final time = parseStartTime(startTime);
   if (time == null) return false;
-  return !DateTime(day.year, day.month, day.day, time.hour, time.minute).isAfter(now);
+  return !BusinessClock.at(day.year, day.month, day.day, time.hour, time.minute).isAfter(now);
 }
 
 /// "Mon, Tue, Sat, Sun", "Weekdays", "Weekends", "Every day" - days of the

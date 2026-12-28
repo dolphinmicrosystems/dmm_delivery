@@ -2,8 +2,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/driver_invitation.dart';
 import '../models/route_assignment.dart';
-import '../widgets/schedule_run_sheet.dart';
 import '../util/app_log.dart';
+import '../util/business_clock.dart';
+import '../widgets/schedule_run_sheet.dart';
 
 /// Assigning a driver to a route.
 ///
@@ -57,7 +58,8 @@ class RouteAssigner {
       batch,
       ownerUid: ownerUid,
       roundKey: choice.roundKey,
-      effectiveFrom: choice.date,
+      // The business's midnight on the picked day, wherever the phone is.
+      effectiveFrom: BusinessClock.startOf(choice.date),
       driverUid: choice.driver?.acceptedUid,
       driverName: choice.driver?.displayName,
       startTime: choice.startTime,
@@ -71,7 +73,7 @@ class RouteAssigner {
         batch,
         ownerUid: ownerUid,
         roundKey: choice.roundKey,
-        effectiveFrom: choice.date,
+        effectiveFrom: BusinessClock.startOf(choice.date),
         driverUid: null,
         driverName: null,
         weekdays: otherDays,
@@ -89,7 +91,13 @@ class RouteAssigner {
     required String ownerUid,
     required String roundKey,
     required DateTime from,
-  }) => _write(ownerUid: ownerUid, roundKey: roundKey, effectiveFrom: from, driverUid: null, driverName: null);
+  }) => _write(
+    ownerUid: ownerUid,
+    roundKey: roundKey,
+    effectiveFrom: BusinessClock.startOf(from),
+    driverUid: null,
+    driverName: null,
+  );
 
   /// Cancels [booking] - a day's cover, or a handover from a later date - by
   /// writing the row that gives it back (RouteAssignment.replacementFor).
