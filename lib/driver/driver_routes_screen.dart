@@ -6,10 +6,12 @@ import '../models/run_time.dart';
 import '../state/auth_state.dart';
 import '../theme/app_colors.dart';
 import '../widgets/pill_badge.dart';
+import '../widgets/stop_search_delegate.dart';
 import '../widgets/surface_card.dart';
 import 'driver_data.dart';
 import 'driver_navigation.dart';
 import 'driver_schedule.dart';
+import 'driver_search.dart';
 import '../util/business_clock.dart';
 
 /// The driver's Routes tab: the routes the owner has given them, each with
@@ -25,6 +27,22 @@ class DriverRoutesScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return Column(
+      children: [
+        // Every route of the business, not just the ones listed here.
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: StopSearchBar(
+            label: 'Search every route',
+            onTap: () => findOnDriverRoutes(context, authState, data),
+          ),
+        ),
+        Expanded(child: _routes()),
+      ],
+    );
+  }
+
+  Widget _routes() {
     final now = BusinessClock.now();
     final routes = DriverSchedule.routes(
       driverUid: authState.user!.uid,
@@ -45,7 +63,7 @@ class DriverRoutesScreen extends StatelessWidget {
       );
     }
     return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       itemCount: routes.length,
       separatorBuilder: (_, _) => const SizedBox(height: 12),
       itemBuilder: (context, index) {

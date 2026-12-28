@@ -27,9 +27,12 @@ import '../../util/app_log.dart';
 import '../../util/business_clock.dart';
 import '../../widgets/basemap.dart';
 import '../../widgets/basemap_attribution.dart';
+import '../../widgets/photo_viewer.dart';
+import '../../widgets/pod_photo.dart';
 import '../../widgets/route_preview_map.dart';
 import '../../widgets/run_timing_pill.dart';
 import '../../widgets/stop_details_sheet.dart';
+import '../../widgets/stop_search_delegate.dart';
 import '../driver_run_screen.dart';
 import 'background_navigation.dart';
 import 'delivery_writer.dart';
@@ -993,6 +996,7 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
       address: stop.stop.address,
       items: stop.stop.items,
       instructions: stop.stop.instructions,
+      placePhotoUrl: stop.stop.placePhotoUrl,
       phone: stop.data['phone'] as String?,
       deliveredAt: (stop.data['delivered_at'] as Timestamp?)?.toDate().onBusinessClock,
       photoUrl: stop.data['pod_photo_url'] as String?,
@@ -1002,6 +1006,24 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
           : null,
       onAction: () => _goTo(stop),
     );
+  }
+
+  /// Search the whole run, pinned or not, then open the stop: what to deliver,
+  /// and "Go here next". The run, the voice and the heartbeat carry on behind.
+  Future<void> _findStop() async {
+    final id = await _pickStop();
+    if (id == null || !mounted) return;
+    // By id: a delivery may have landed while searching.
+    final index = _stops.indexWhere((stop) => stop.id == id);
+    if (index >= 0) _showStop(index + 1, _stops[index]);
+  }
+
+  Future<String?> _pickStop() async {
+    final stops = _stops;
+    final index = await searchForStop(context, [
+      for (final stop in stops) RunStop.searchable(stop.id, stop.data),
+    ]);
+    return index == null || index >= stops.length ? null : stops[index].id;
   }
 
   // --- Build -------------------------------------------------------------------
@@ -1026,6 +1048,7 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
                 if (raw is Map) StopItem.fromMap(Map<String, dynamic>.from(raw)),
             ],
             instructions: data['instructions'] as String?,
+            placePhotoUrl: data['place_photo_url'] as String?,
           ),
     );
   }
@@ -1141,6 +1164,15 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
                     child: Column(
                       children: [
                         const MapStyleButton(),
+                        const SizedBox(height: 8),
+                        FloatingActionButton.small(
+                          heroTag: 'search',
+                          tooltip: 'Find a stop',
+                          backgroundColor: Colors.white,
+                          foregroundColor: AppColors.brand,
+                          onPressed: _findStop,
+                          child: const Icon(Icons.search_rounded),
+                        ),
                         const SizedBox(height: 8),
                         // The voice, on the map where a driver's thumb is.
                         FloatingActionButton.small(
@@ -1856,6 +1888,31 @@ class _DrivePanel extends StatelessWidget {
                   maxLines: expanded ? null : 2,
                   overflow: expanded ? null : TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 13, fontStyle: FontStyle.italic),
+                ),
+              ],
+              // Small, so the map and the buttons keep the screen; a tap
+              // (this one, not the strip's) opens it full size.
+              if (details.placePhotoUrl case final photo? when handover) ...[
+                const SizedBox(height: 8),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => openPhoto(context, url: photo, caption: name),
+                  child: Row(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: SizedBox(width: 84, height: 63, child: PodPhoto(url: photo, fit: BoxFit.cover)),
+                      ),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Text(
+                          'Where to leave it',
+                          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      const Icon(Icons.zoom_out_map_rounded, size: 18, color: AppColors.inkMuted),
+                    ],
+                  ),
                 ),
               ],
             ],

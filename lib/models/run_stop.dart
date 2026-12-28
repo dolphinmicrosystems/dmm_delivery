@@ -21,6 +21,7 @@ class RunStop {
     this.docket,
     this.phone,
     this.instructions,
+    this.placePhotoUrl,
     this.addressKey,
     this.precision = PinPrecision.exact,
   });
@@ -41,6 +42,10 @@ class RunStop {
   final String? phone;
   final String? instructions;
 
+  /// The owner's photo of where to leave it (`gs://` link), if there is one.
+  /// Kept per address, so next week's sheet has it too - see PlacePhotos.
+  final String? placePhotoUrl;
+
   /// The backend's `address_key` - what learned leg times are keyed by.
   final String? addressKey;
 
@@ -56,6 +61,23 @@ class RunStop {
   /// Empty when the stop has no products, so callers can test it directly
   /// rather than checking `items` and formatting separately.
   String get itemsSummary => [for (final item in items) item.label].join(' · ');
+
+  /// This stop with its drop-off photo changed (null: removed).
+  RunStop withPlacePhoto(String? url) => RunStop(
+    id: id,
+    seqOrder: seqOrder,
+    customerName: customerName,
+    address: address,
+    location: location,
+    items: items,
+    orderNumber: orderNumber,
+    docket: docket,
+    phone: phone,
+    instructions: instructions,
+    placePhotoUrl: url,
+    addressKey: addressKey,
+    precision: precision,
+  );
 
   static RunStop? fromDoc(QueryDocumentSnapshot<Map<String, dynamic>> doc) => fromData(doc.id, doc.data());
 
@@ -93,6 +115,7 @@ class RunStop {
       docket: data['docket'] as String?,
       phone: data['phone'] as String?,
       instructions: data['instructions'] as String?,
+      placePhotoUrl: data['place_photo_url'] as String?,
       addressKey: data['address_key'] as String?,
       precision: PinPrecision.parse(data['precision'] as String?),
     );

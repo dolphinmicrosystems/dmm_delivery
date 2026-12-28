@@ -301,10 +301,12 @@ class _RunDetailScreenState extends State<RunDetailScreen> with RunTrackWatcher 
         address: data['address'] as String? ?? '',
         items: RunStop.fromDoc(stop)?.items ?? const [],
         instructions: data['instructions'] as String?,
+        placePhotoUrl: data['place_photo_url'] as String?,
         deliveredAt: (data['delivered_at'] as Timestamp?)?.toDate().onBusinessClock,
         photoUrl: data['pod_photo_url'] as String?,
         deliveryNote: data['rider_note'] as String?,
-        actionLabel: 'Edit instructions',
+        actionLabel: 'Edit instructions or photo',
+        actionIcon: Icons.edit_outlined,
         onAction: () => _editInstructions(stop),
       );
       return;
@@ -316,6 +318,7 @@ class _RunDetailScreenState extends State<RunDetailScreen> with RunTrackWatcher 
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (_) => StopInstructionsSheet(authState: widget.authState, stopDoc: stop),
     );
   }

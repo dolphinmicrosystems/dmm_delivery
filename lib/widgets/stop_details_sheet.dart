@@ -3,10 +3,13 @@ import 'package:flutter/material.dart';
 import '../models/run_stop.dart';
 import '../models/run_time.dart';
 import '../theme/app_colors.dart';
+import 'drop_off_photo.dart';
+import 'photo_viewer.dart';
 import 'pod_photo.dart';
 
-/// One stop, read-only: who, where, what to deliver and the instructions -
-/// and, once delivered, when and the photo. Opened by tapping a stop on a
+/// One stop, read-only: who, where, what to deliver, the instructions and the
+/// owner's photo of where to leave it ([placePhotoUrl]) - and, once delivered,
+/// when and the driver's photo ([photoUrl]). Opened by tapping a stop on a
 /// driver's map or list. [actionLabel] / [onAction] add one button at the
 /// bottom (the driving screen's "Go here next"); the sheet closes first.
 Future<void> showStopDetails(
@@ -16,6 +19,7 @@ Future<void> showStopDetails(
   required String address,
   List<StopItem> items = const [],
   String? instructions,
+  String? placePhotoUrl,
   String? phone,
   DateTime? deliveredAt,
   String? photoUrl,
@@ -23,7 +27,9 @@ Future<void> showStopDetails(
   String? missingItemsNote,
   String? actionLabel,
   VoidCallback? onAction,
+  IconData actionIcon = Icons.navigation_rounded,
 }) {
+  final caption = customerName.isEmpty ? address : customerName;
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -65,6 +71,12 @@ Future<void> showStopDetails(
               const SizedBox(height: 6),
               Text(instructions.trim(), style: const TextStyle(fontSize: 15, height: 1.4)),
             ],
+            if (placePhotoUrl != null) ...[
+              const SizedBox(height: 16),
+              const Text('Where to leave it', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 6),
+              DropOffPhoto(url: placePhotoUrl, caption: caption),
+            ],
             if (deliveredAt != null) ...[
               const SizedBox(height: 16),
               Row(
@@ -90,11 +102,14 @@ Future<void> showStopDetails(
             ],
             if (photoUrl != null) ...[
               const SizedBox(height: 12),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(14),
-                child: AspectRatio(
-                  aspectRatio: 4 / 3,
-                  child: PodPhoto(url: photoUrl, fit: BoxFit.cover),
+              GestureDetector(
+                onTap: () => openPhoto(sheetContext, url: photoUrl, caption: caption),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: AspectRatio(
+                    aspectRatio: 4 / 3,
+                    child: PodPhoto(url: photoUrl, fit: BoxFit.cover),
+                  ),
                 ),
               ),
             ],
@@ -105,7 +120,7 @@ Future<void> showStopDetails(
                   Navigator.of(sheetContext).pop();
                   onAction();
                 },
-                icon: const Icon(Icons.navigation_rounded),
+                icon: Icon(actionIcon),
                 label: Text(actionLabel),
                 style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
               ),

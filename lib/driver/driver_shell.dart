@@ -10,6 +10,7 @@ import 'driver_menu_drawer.dart';
 import 'driver_presence.dart';
 import 'driver_routes_screen.dart';
 import 'driver_runs_screen.dart';
+import 'driver_search.dart';
 
 /// Everything a driver sees once signed in: four tabs - Home (the run live now, or the next one), Runs (Upcoming /
 /// Today / Past), Load (what to put on the truck) and Routes.
@@ -31,11 +32,37 @@ class DriverShell extends StatefulWidget {
 class _DriverShellState extends State<DriverShell> {
   int _tab = 0;
 
+  /// As last streamed, for the search in the app bar - which sits outside the
+  /// streams.
+  DriverData? _data;
+
+  void _search() {
+    final data = _data;
+    if (data == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Your routes are still loading. Try again in a moment.')),
+      );
+      return;
+    }
+    findOnDriverRoutes(context, widget.authState, data);
+  }
+
   @override
   Widget build(BuildContext context) {
     final scaffold = Scaffold(
       backgroundColor: Colors.white,
-      appBar: BlueDotAppBar(ownerUid: widget.authState.ownerUid),
+      appBar: BlueDotAppBar(
+        ownerUid: widget.authState.ownerUid,
+        actions: [
+          IconButton(
+            tooltip: 'Search every route',
+            icon: const Icon(Icons.search_rounded),
+            onPressed: _search,
+          ),
+          // Flutter adds this itself only when a bar has no actions.
+          const EndDrawerButton(),
+        ],
+      ),
       endDrawer: DriverMenuDrawer(authState: widget.authState),
       body: Column(
         children: [
@@ -43,15 +70,18 @@ class _DriverShellState extends State<DriverShell> {
           Expanded(
             child: DriverDataBuilder(
               authState: widget.authState,
-              builder: (context, data) => IndexedStack(
-                index: _tab,
-                children: [
-                  DriverHomeScreen(authState: widget.authState, data: data),
-                  DriverRunsScreen(authState: widget.authState, data: data),
-                  DriverLoadScreen(authState: widget.authState, data: data),
-                  DriverRoutesScreen(authState: widget.authState, data: data),
-                ],
-              ),
+              builder: (context, data) {
+                _data = data;
+                return IndexedStack(
+                  index: _tab,
+                  children: [
+                    DriverHomeScreen(authState: widget.authState, data: data),
+                    DriverRunsScreen(authState: widget.authState, data: data),
+                    DriverLoadScreen(authState: widget.authState, data: data),
+                    DriverRoutesScreen(authState: widget.authState, data: data),
+                  ],
+                );
+              },
             ),
           ),
         ],

@@ -9,11 +9,13 @@ import '../../models/route_name.dart';
 import '../../models/run_sheet_diff.dart';
 import '../../models/run_stop.dart';
 import '../../services/depot_locator.dart';
+import '../../services/place_photos.dart';
 import '../../state/auth_state.dart';
 import '../../theme/app_colors.dart';
 import '../../util/app_log.dart';
 import '../../widgets/add_stop_sheet.dart';
 import '../../widgets/delivery_time_card.dart';
+import '../../widgets/drop_off_photo.dart';
 import '../../widgets/primary_button.dart';
 import '../../widgets/route_preview_map.dart';
 import '../../widgets/stop_card.dart';
@@ -84,12 +86,12 @@ class _RunSheetReviewScreenState extends State<RunSheetReviewScreen> {
   final Map<String, GlobalKey> _cardKeys = {};
 
   LatLng? _depot;
-  int _skipped = 0;
 
   /// Stops the backend kept on the run but could not place on a map. Not in
   /// `_stops`, so they are appended to `manual_order` explicitly - leaving
-  /// them out would read to confirm_run_sheet_upload as "remove these".
-  List<String> _unlocatedIds = const [];
+  /// them out would read to confirm_run_sheet_upload as "remove these". Their
+  /// `location` means nothing: never hand them to the map.
+  List<RunStop> _unlocated = const [];
 
   /// What the backend estimated this run with: learned leg times, each
   /// address's stop time, the driver's pace. Re-used here so a dragged order
@@ -205,29 +207,28 @@ class _RunSheetReviewScreenState extends State<RunSheetReviewScreen> {
         .get();
 
     final stops = <RunStop>[];
-    final unlocatedIds = <String>[];
+    final unlocated = <RunStop>[];
     for (final doc in stopDocs.docs) {
       final stop = RunStop.fromDoc(doc);
       if (stop == null) {
-        unlocatedIds.add(doc.id);
+        unlocated.add(RunStop.searchable(doc.id, doc.data()));
       } else {
         stops.add(stop);
       }
     }
-    final skipped = unlocatedIds.length;
 
     final depot = await DepotLocator().resolve(run.data()?['depot_address'] as String?);
     AppLog.owner('run sheet review loaded', {
       'runId': runId,
       'stops': stops.length,
-      'skipped': skipped,
+      'unlocated': unlocated.length,
       'depotResolved': depot != null,
     });
 
     return _ReviewData(
       stops: stops,
       depot: depot,
-      unlocatedIds: unlocatedIds,
+      unlocated: unlocated,
       roadLegs: RoadLegs.fromRun(run.data()?['road_legs']),
       estimateInputs: EstimateInputs.fromRun(
         run.data(),
@@ -299,9 +300,11 @@ class _RunSheetReviewScreenState extends State<RunSheetReviewScreen> {
 
   /// Search, then take the owner to the stop: its pin pulses on the map (and
   /// the map pans to it if it is off screen) and the list scrolls to its card.
+  /// A stop with no pin and no card opens its details instead.
   Future<void> _findStop() async {
-    final index = await searchForStop(context, _stops);
-    if (index == null || !mounted || index >= _stops.length) return;
+    final index = await searchForStop(context, _stops, notOnMap: _unlocated);
+    if (index == null || !mounted) return;
+    if (index >= _stops.length) return _showStop(_unlocated[index - _stops.length]);
     final stop = _stops[index];
     setState(() => _highlight = StopHighlight.after(_highlight, stop.id));
     WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToCard(stop.id, index));
@@ -366,18 +369,71 @@ class _RunSheetReviewScreenState extends State<RunSheetReviewScreen> {
   void _showStop(RunStop stop) {
     final runId = _draftRunId;
     if (runId == null) return;
+    // By id, not by the object: a new photo replaces the stop in the list
+    // while this sheet is open.
+    int position() => _stops.indexWhere((s) => s.id == stop.id);
+    final unlocated = _unlocated.indexWhere((s) => s.id == stop.id);
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (_) => _ReviewStopSheet(
         stop: stop,
-        position: _stops.indexOf(stop) + 1,
+        position: unlocated >= 0 ? _stops.length + unlocated + 1 : position() + 1,
+        onMap: unlocated < 0,
+        photo: _photoEditor(runId, stop),
         onRemove: () {
           Navigator.pop(context);
-          _removeStop(_stops.indexOf(stop));
+          final index = position();
+          if (index >= 0) _removeStop(index);
         },
       ),
     );
+  }
+
+  /// Saved as it is picked, unlike everything else on this screen: the photo is
+  /// of the place, so it is worth keeping even if this sheet is discarded. The
+  /// driver hears of it with the sheet itself, on Confirm ("3 new drop-off
+  /// photos").
+  Widget? _photoEditor(String runId, RunStop stop) {
+    final ownerUid = widget.authState.ownerUid, userUid = widget.authState.user?.uid;
+    final addressKey = stop.addressKey;
+    if (!PlacePhotos.available || ownerUid == null || userUid == null || addressKey == null) return null;
+    final photos = PlacePhotos(ownerUid: ownerUid, userUid: userUid);
+    final ref = FirebaseFirestore.instance
+        .collection('delivery_run')
+        .doc(runId)
+        .collection('delivery_stop')
+        .doc(stop.id);
+    return DropOffPhotoEditor(
+      url: stop.placePhotoUrl,
+      caption: stop.customerName.isEmpty ? stop.address : stop.customerName,
+      savedNote: 'Saved. Your driver will see it once you confirm.',
+      onPicked: (picked) async {
+        final url = await photos.save(stop: ref, addressKey: addressKey, picked: picked);
+        _setPlacePhoto(stop.id, url);
+        return url;
+      },
+      onRemove: () async {
+        await photos.remove(stop: ref, addressKey: addressKey);
+        _setPlacePhoto(stop.id, null);
+      },
+    );
+  }
+
+  /// Everywhere this screen keeps the stop, so Reset order and Undo don't bring
+  /// back the one without the photo.
+  void _setPlacePhoto(String stopId, String? url) {
+    if (!mounted) return;
+    RunStop updated(RunStop stop) => stop.id == stopId ? stop.withPlacePhoto(url) : stop;
+    setState(() {
+      _stops = [for (final stop in _stops) updated(stop)];
+      _unlocated = [for (final stop in _unlocated) updated(stop)];
+      _optimizedOrder = [for (final stop in _optimizedOrder) updated(stop)];
+      for (final (index, entry) in _removed.indexed.toList()) {
+        _removed[index] = (stop: updated(entry.stop), index: entry.index);
+      }
+    });
   }
 
   Future<void> _respond(String status) async {
@@ -397,7 +453,7 @@ class _RunSheetReviewScreenState extends State<RunSheetReviewScreen> {
       _submitting = true;
       _nameError = null;
     });
-    final manualOrder = [for (final stop in _stops) stop.id, ..._unlocatedIds];
+    final manualOrder = [for (final stop in _stops) stop.id, for (final stop in _unlocated) stop.id];
     AppLog.owner('run sheet $status', {
       'uploadId': widget.uploadId,
       'reordered': _reordered,
@@ -481,11 +537,6 @@ class _RunSheetReviewScreenState extends State<RunSheetReviewScreen> {
           },
         ),
         actions: [
-          IconButton(
-            tooltip: 'Find a stop',
-            icon: const Icon(Icons.search_rounded),
-            onPressed: _stops.isEmpty ? null : _findStop,
-          ),
           // A real action, not a status pill. The pill that used to sit here
           // read as a button and did nothing when tapped, which is worse
           // than no affordance at all - if it looks pressable it has to do
@@ -525,8 +576,7 @@ class _RunSheetReviewScreenState extends State<RunSheetReviewScreen> {
             _stops = data.stops;
             _optimizedOrder = data.stops;
             _depot = data.depot;
-            _skipped = data.unlocatedIds.length;
-            _unlocatedIds = data.unlocatedIds;
+            _unlocated = data.unlocated;
             _roadLegs = data.roadLegs;
             _estimateInputs = data.estimateInputs;
           }
@@ -534,6 +584,13 @@ class _RunSheetReviewScreenState extends State<RunSheetReviewScreen> {
           return LayoutBuilder(
             builder: (context, constraints) => Column(
               children: [
+                // Here rather than in the app bar, which is built before the
+                // stops are loaded and doesn't hear of them: the search there
+                // stayed greyed out until the owner edited something.
+                StopSearchBar(
+                  label: 'Search ${_stops.length + _unlocated.length} stops',
+                  onTap: _submitting ? null : _findStop,
+                ),
                 AnimatedContainer(
                   duration: const Duration(milliseconds: 220),
                   curve: Curves.easeOutCubic,
@@ -585,7 +642,8 @@ class _RunSheetReviewScreenState extends State<RunSheetReviewScreen> {
   }
 
   Widget _buildList() {
-    final totals = milkTotals(_stops);
+    // Stops the map can't place still get their milk.
+    final totals = milkTotals([..._stops, ..._unlocated]);
     final unitCount = totals.fold(0, (running, total) => running + total.quantity);
     // Recomputed on every build, so a drag re-estimates at once. Sixty-odd
     // straight-line legs is nothing next to laying out the list itself.
@@ -605,10 +663,11 @@ class _RunSheetReviewScreenState extends State<RunSheetReviewScreen> {
       header: _ReviewHeader(
         diff: _diff,
         noChanges: widget.data['status'] == 'no_changes',
-        stopCount: _stops.length,
+        stopCount: _stops.length + _unlocated.length,
         unitCount: unitCount,
         totals: totals,
-        skipped: _skipped,
+        unlocated: _unlocated,
+        onUnlocated: _submitting ? null : _showStop,
         estimate: estimate,
         estimateInputs: _estimateInputs,
         removed: _removed,
@@ -650,6 +709,7 @@ class _RunSheetReviewScreenState extends State<RunSheetReviewScreen> {
                 stop: stop,
                 position: index + 1,
                 arrival: estimate.arrivalOffsets[index],
+                onPhoto: PlacePhotos.available && !_submitting ? () => _showStop(stop) : null,
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -707,14 +767,14 @@ class _ReviewData {
   const _ReviewData({
     required this.stops,
     required this.depot,
-    required this.unlocatedIds,
+    required this.unlocated,
     required this.roadLegs,
     required this.estimateInputs,
   });
 
   final List<RunStop> stops;
   final LatLng? depot;
-  final List<String> unlocatedIds;
+  final List<RunStop> unlocated;
   final RoadLegs roadLegs;
   final EstimateInputs estimateInputs;
 }
@@ -729,7 +789,8 @@ class _ReviewHeader extends StatelessWidget {
     required this.stopCount,
     required this.unitCount,
     required this.totals,
-    required this.skipped,
+    required this.unlocated,
+    required this.onUnlocated,
     required this.estimate,
     required this.estimateInputs,
     required this.removed,
@@ -746,7 +807,11 @@ class _ReviewHeader extends StatelessWidget {
   final int stopCount;
   final int unitCount;
   final List<MilkTotal> totals;
-  final int skipped;
+
+  /// Stops on the run that the map can't place, and what a tap on one opens.
+  final List<RunStop> unlocated;
+  final void Function(RunStop stop)? onUnlocated;
+
   final DeliveryEstimate estimate;
   final EstimateInputs estimateInputs;
 
@@ -835,6 +900,10 @@ class _ReviewHeader extends StatelessWidget {
             ],
           ),
         ),
+        if (diff.sheetCheck case final check?) ...[
+          const SizedBox(height: 10),
+          check.complete ? _Note(check.message) : _Warning(check.message),
+        ],
         const SizedBox(height: 10),
         DeliveryTimeCard(estimate: estimate, depotResolved: depotResolved, inputs: estimateInputs),
         // Not a warning - the opposite. It answers the question a re-upload
@@ -848,13 +917,23 @@ class _ReviewHeader extends StatelessWidget {
           const SizedBox(height: 10),
           _Warning('This PDF says "${diff.pdfRound}", which differs from the sheet this route was built from.'),
         ],
-        if (skipped > 0) ...[
+        if (unlocated.isNotEmpty) ...[
           const SizedBox(height: 10),
           _Warning(
-            '$skipped stop${skipped == 1 ? '' : 's'} could not be found near the round. '
-            '${skipped == 1 ? 'It stays' : 'They stay'} on the run, last in the order, but '
-            '${skipped == 1 ? 'is' : 'are'} not on the map or in the time estimate.',
+            '${unlocated.length} stop${unlocated.length == 1 ? '' : 's'} could not be found near the round. '
+            '${unlocated.length == 1 ? 'It stays' : 'They stay'} on the run, last in the order, but '
+            '${unlocated.length == 1 ? 'is' : 'are'} not on the map or in the time estimate.',
           ),
+          for (final stop in unlocated)
+            ListTile(
+              dense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+              leading: const Icon(Icons.location_off_rounded, color: AppColors.inkMuted),
+              title: Text(stop.customerName.isEmpty ? stop.address : stop.customerName),
+              subtitle: Text(stop.address),
+              trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.inkMuted),
+              onTap: onUnlocated == null ? null : () => onUnlocated!(stop),
+            ),
         ],
         if (!depotResolved) ...[
           const SizedBox(height: 10),
@@ -1032,20 +1111,33 @@ class _RemovedStops extends StatelessWidget {
 /// Deliberately not `StopInstructionsSheet`: that one edits
 /// `stop_instructions`, which is a durable per-address note, and this run is
 /// a draft the owner may be about to discard. Here the useful actions are
-/// read it and decide whether it belongs on the route at all.
+/// read it, decide whether it belongs on the route at all, and show the driver
+/// where to leave it ([photo]).
 class _ReviewStopSheet extends StatelessWidget {
-  const _ReviewStopSheet({required this.stop, required this.position, required this.onRemove});
+  const _ReviewStopSheet({
+    required this.stop,
+    required this.position,
+    required this.onRemove,
+    this.onMap = true,
+    this.photo,
+  });
 
   final RunStop stop;
   final int position;
   final VoidCallback onRemove;
+
+  /// False for a stop the map can't place, which this screen can't remove.
+  final bool onMap;
+
+  /// The drop-off photo's editor, when this build can store photos.
+  final Widget? photo;
 
   @override
   Widget build(BuildContext context) {
     final instructions = stop.instructions?.trim();
 
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1065,6 +1157,10 @@ class _ReviewStopSheet extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             Text(stop.address, style: const TextStyle(fontSize: 13, color: AppColors.inkMuted)),
+            if (!onMap) ...[
+              const SizedBox(height: 4),
+              const Text('Not on the map: the address could not be found.', style: TextStyle(fontSize: 12)),
+            ],
             if (stop.itemsSummary.isNotEmpty) ...[
               const SizedBox(height: 10),
               Text(stop.itemsSummary, style: const TextStyle(fontSize: 13)),
@@ -1075,17 +1171,20 @@ class _ReviewStopSheet extends StatelessWidget {
               const SizedBox(height: 4),
               Text(instructions, style: const TextStyle(fontSize: 13)),
             ],
+            if (photo case final photo?) ...[const SizedBox(height: 14), photo],
             const SizedBox(height: 18),
             Row(
               children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: onRemove,
-                    icon: const Icon(Icons.close_rounded, size: 18),
-                    label: const Text('Remove from run'),
+                if (onMap) ...[
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: onRemove,
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      label: const Text('Remove from run'),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 12),
+                  const SizedBox(width: 12),
+                ],
                 TextButton(
                   onPressed: () => Navigator.pop(context),
                   child: const Text('Close'),
