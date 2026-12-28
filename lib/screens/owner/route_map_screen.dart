@@ -11,7 +11,9 @@ import '../../state/auth_state.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/add_stop_sheet.dart';
 import '../../widgets/delivery_time_card.dart';
+import '../../widgets/drop_off_photo.dart';
 import '../../widgets/route_preview_map.dart';
+import '../../widgets/section_label.dart';
 import '../../widgets/stop_instructions_sheet.dart';
 import '../../widgets/stop_search_delegate.dart';
 
@@ -31,10 +33,14 @@ import '../../widgets/stop_search_delegate.dart';
 /// backend's refresh-run function then redraws the road path and re-times
 /// the route - which arrives here through the run document's stream.
 class RouteMapScreen extends StatefulWidget {
-  const RouteMapScreen({super.key, required this.authState, required this.roundKey});
+  const RouteMapScreen({super.key, required this.authState, required this.roundKey, this.openStopId});
 
   final AuthState authState;
   final String roundKey;
+
+  /// A stop to call out and open as soon as the route is on screen - the one
+  /// picked in the search over every route.
+  final String? openStopId;
 
   @override
   State<RouteMapScreen> createState() => _RouteMapScreenState();
@@ -65,6 +71,9 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
   int _writtenRevision = 0;
 
   bool _saving = false;
+
+  /// [RouteMapScreen.openStopId] until it has been opened, once.
+  late String? _toOpen = widget.openStopId;
 
   RoadLegs _roadLegsFor(Map<String, dynamic>? run) {
     final raw = run?['road_legs'];
@@ -126,18 +135,31 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
                 final located = [for (final doc in live) ?RunStop.fromDoc(doc)];
                 // Stops the map cannot place stay at the end of the run and
                 // are carried along untouched by every edit.
-                final unlocatedIds = [
+                final unlocated = [
                   for (final doc in live)
-                    if (!located.any((s) => s.id == doc.id)) doc.id,
+                    if (!located.any((s) => s.id == doc.id)) RunStop.searchable(doc.id, doc.data()),
                 ];
                 final stops = _inPendingOrder(located);
-                return _scaffold(context, title, runId, run, circuit, stops, unlocatedIds, stopDocsById);
+                _openPicked(stopDocsById);
+                return _scaffold(context, title, runId, run, circuit, stops, unlocated, stopDocsById);
               },
             );
           },
         );
       },
     );
+  }
+
+  /// Opens the stop this screen was asked for, once it has streamed in.
+  void _openPicked(Map<String, QueryDocumentSnapshot<Map<String, dynamic>>> stopDocsById) {
+    final stop = stopDocsById[_toOpen];
+    if (stop == null) return;
+    _toOpen = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() => _highlight = StopHighlight.after(_highlight, stop.id));
+      _showStop(context, stop);
+    });
   }
 
   /// [stops] in the order just saved, while the stream still has the old one.
@@ -169,22 +191,23 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
     Map<String, dynamic>? run,
     Map<String, dynamic>? circuit,
     List<RunStop> stops,
-    List<String> unlocatedIds,
+    List<RunStop> unlocated,
     Map<String, QueryDocumentSnapshot<Map<String, dynamic>>> stopDocsById,
   ) {
+    final unlocatedIds = [for (final stop in unlocated) stop.id];
     final streamedRevision = (run?['order_revision'] as num?)?.toInt() ?? 0;
     final revision = streamedRevision > _writtenRevision ? streamedRevision : _writtenRevision;
 
     return Scaffold(
       appBar: AppBar(
         title: Text(title),
-        actions: [
-          IconButton(
-            tooltip: 'Find a stop',
-            icon: const Icon(Icons.search_rounded),
-            onPressed: () => _findStop(context, stops, stopDocsById),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(StopSearchBar.height),
+          child: StopSearchBar(
+            label: 'Search ${stops.length + unlocated.length} stops',
+            onTap: () => _findStop(context, stops, unlocated, stopDocsById),
           ),
-        ],
+        ),
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _saving ? null : () => _addStop(context, runId, stops),
@@ -239,6 +262,24 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
                       orderFromDriver: run?['order_source'] == 'driver',
                       saving: _saving,
                     ),
+                    // On the route and in the van, so in the list too.
+                    footer: unlocated.isEmpty
+                        ? null
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              const Padding(
+                                padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
+                                child: SectionLabel('Not on the map - driven last'),
+                              ),
+                              for (final (index, stop) in unlocated.indexed)
+                                _StopRow(
+                                  stop: stop,
+                                  position: stops.length + index + 1,
+                                  onTap: () => _showStop(context, stopDocsById[stop.id]),
+                                ),
+                            ],
+                          ),
                     itemCount: stops.length,
                     onReorderItem: (oldIndex, newIndex) =>
                         _move(runId, stops, unlocatedIds, revision, oldIndex, newIndex),
@@ -394,11 +435,12 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
   Future<void> _findStop(
     BuildContext context,
     List<RunStop> stops,
+    List<RunStop> unlocated,
     Map<String, QueryDocumentSnapshot<Map<String, dynamic>>> stopDocsById,
   ) async {
-    final index = await searchForStop(context, stops);
-    if (index == null || !context.mounted || index >= stops.length) return;
-    final stop = stops[index];
+    final index = await searchForStop(context, stops, notOnMap: unlocated);
+    if (index == null || !context.mounted) return;
+    final stop = [...stops, ...unlocated][index];
     setState(() => _highlight = StopHighlight.after(_highlight, stop.id));
     _showStop(context, stopDocsById[stop.id]);
   }
@@ -408,6 +450,7 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (_) => StopInstructionsSheet(authState: widget.authState, stopDoc: stop),
     );
   }
@@ -515,6 +558,10 @@ class _StopRow extends StatelessWidget {
                           color: AppColors.brandDark,
                         ),
                       ),
+                    ],
+                    if (stop.placePhotoUrl != null) ...[
+                      const SizedBox(height: 4),
+                      const HasDropOffPhoto(),
                     ],
                   ],
                 ),

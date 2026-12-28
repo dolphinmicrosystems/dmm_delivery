@@ -195,6 +195,9 @@ Owner stop instructions and estimates:
   stopInstructionsId incorporates the ownerUid as well as addressKey.
   StopInstructionsSheet merges owner_uid, owner_instructions (trimmed or null
   for an explicit clear) and owner_instructions_updated_at/updated_by.
+  PlacePhotos merges owner_uid, owner_photo_url (gs:// link or null for removed)
+  and owner_photo_updated_at/updated_by there, in one batch with the stop's
+  place_photo_url and place_photo_updated_at (request time, checked by rules).
   Preserve file-sourced text and owner-over-file resolution; do not claim
   'only one field is written' when provenance fields are present in the client.
 

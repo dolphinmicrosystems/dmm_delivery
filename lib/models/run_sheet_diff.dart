@@ -15,6 +15,7 @@ class RunSheetDiff {
     required this.insertedCount,
     required this.roundMismatch,
     this.pdfRound,
+    this.sheetCheck,
   });
 
   final int added;
@@ -40,6 +41,10 @@ class RunSheetDiff {
 
   final String? pdfRound;
 
+  /// Whether the whole PDF was read. Null for uploads from before the backend
+  /// checked, and for a sheet that prints no totals to check against.
+  final SheetCheck? sheetCheck;
+
   static const empty = RunSheetDiff(
     added: 0,
     removed: 0,
@@ -59,6 +64,7 @@ class RunSheetDiff {
       insertedCount: (map['inserted_count'] as num?)?.toInt() ?? 0,
       roundMismatch: map['round_mismatch'] == true,
       pdfRound: map['pdf_round'] as String?,
+      sheetCheck: SheetCheck.fromMap(map['sheet_check'] as Map<String, dynamic>?),
     );
   }
 
@@ -97,4 +103,59 @@ class RunSheetDiff {
             '$insertedCount new ${insertedCount == 1 ? 'stop' : 'stops'} slotted in.',
         _ => null,
       };
+}
+
+/// The run sheet's own totals against what was read from it (the backend's
+/// domain/sheet_check.py). The sheet prints how many orders it has and how
+/// many units each customer gets, so a stop or a product that couldn't be read
+/// is something the owner is told, not something a customer notices.
+class SheetCheck {
+  const SheetCheck({required this.stopsRead, required this.stopsOnSheet, this.short = const []});
+
+  final int stopsRead;
+
+  /// Null when the sheet prints no total.
+  final int? stopsOnSheet;
+
+  /// Stops whose products don't add up to the sheet's sub total.
+  final List<({String customerName, int unitsRead, int unitsOnSheet})> short;
+
+  static SheetCheck? fromMap(Map<String, dynamic>? map) {
+    if (map == null) return null;
+    final check = SheetCheck(
+      stopsRead: (map['stops_read'] as num?)?.toInt() ?? 0,
+      stopsOnSheet: (map['stops_on_sheet'] as num?)?.toInt(),
+      short: [
+        for (final stop in (map['short'] as List?) ?? const [])
+          if (stop is Map)
+            (
+              customerName: stop['customer_name'] as String? ?? '',
+              unitsRead: (stop['units_read'] as num?)?.toInt() ?? 0,
+              unitsOnSheet: (stop['units_on_sheet'] as num?)?.toInt() ?? 0,
+            ),
+      ],
+    );
+    return check.stopsOnSheet == null && check.short.isEmpty ? null : check;
+  }
+
+  bool get _allStops => stopsOnSheet == null || stopsOnSheet == stopsRead;
+
+  bool get complete => _allStops && short.isEmpty;
+
+  /// How many stops to name before "and 4 more".
+  static const _named = 5;
+
+  String get message {
+    if (complete) return 'All $stopsRead stops on the PDF were read, with every product.';
+    final names = [
+      for (final stop in short.take(_named))
+        '${stop.customerName} (${stop.unitsRead} of ${stop.unitsOnSheet} units)',
+      if (short.length > _named) '${short.length - _named} more',
+    ];
+    return [
+      if (!_allStops) 'The PDF lists $stopsOnSheet stops, but $stopsRead were read.',
+      if (short.isNotEmpty) 'Products may be missing at: ${names.join(', ')}.',
+      'Compare with the PDF before you confirm.',
+    ].join(' ');
+  }
 }

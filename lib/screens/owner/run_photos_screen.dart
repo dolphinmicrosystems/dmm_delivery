@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../models/run_time.dart';
 import '../../theme/app_colors.dart';
 import '../../util/business_clock.dart';
+import '../../widgets/photo_viewer.dart';
 import '../../widgets/pod_photo.dart';
 
 /// A run's delivery photos - the driver's evidence that each stop was
@@ -54,11 +55,7 @@ class RunPhotosScreen extends StatelessWidget {
                 final at = (data['delivered_at'] as Timestamp?)?.toDate().onBusinessClock;
                 final caption = '${entry.number}. ${data['customer_name'] as String? ?? ''}';
                 return InkWell(
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => _PhotoViewer(url: data['pod_photo_url'] as String, caption: caption),
-                    ),
-                  ),
+                  onTap: () => openPhoto(context, url: data['pod_photo_url'] as String, caption: caption),
                   borderRadius: BorderRadius.circular(14),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -86,30 +83,6 @@ class RunPhotosScreen extends StatelessWidget {
                 );
               },
             ),
-    );
-  }
-}
-
-/// One photo, full screen, pinch to zoom.
-class _PhotoViewer extends StatelessWidget {
-  const _PhotoViewer({required this.url, required this.caption});
-
-  final String url;
-  final String caption;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
-        title: Text(caption, overflow: TextOverflow.ellipsis),
-      ),
-      body: InteractiveViewer(
-        maxScale: 5,
-        child: Center(child: PodPhoto(url: url)),
-      ),
     );
   }
 }

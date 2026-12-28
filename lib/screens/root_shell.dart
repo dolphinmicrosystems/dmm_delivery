@@ -60,7 +60,18 @@ class _OwnerShellState extends State<_OwnerShell> {
     // candidate fifth once drivers deliver through the app.
     return Scaffold(
       backgroundColor: Colors.white,
-      appBar: BlueDotAppBar(ownerUid: widget.authState.ownerUid),
+      appBar: BlueDotAppBar(
+        ownerUid: widget.authState.ownerUid,
+        actions: [
+          IconButton(
+            tooltip: 'Search every route',
+            icon: const Icon(Icons.search_rounded),
+            onPressed: () => findOnAnyRoute(context, widget.authState),
+          ),
+          // Flutter adds this itself only when a bar has no actions.
+          const EndDrawerButton(),
+        ],
+      ),
       endDrawer: OwnerMenuDrawer(authState: widget.authState),
       body: IndexedStack(
         index: _tabIndex,

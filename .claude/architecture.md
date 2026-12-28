@@ -241,8 +241,8 @@ Firebase/data responsibilities and integration boundaries:
       Removal/restoration goes through driver-access, not document deletion.
     addresses/{sha256(trim(lowercase(address)))}: read-only geocode cache used
       by depot and driver route previews; no second client geocoding request.
-    stop_instructions/{ownerUid}__{addressKey}: merged owner override and
-      provenance fields. Backend instruction-resolution propagation is CONTRACT.
+    stop_instructions/{ownerUid}__{addressKey}: merged owner override, the
+      address's drop-off photo link (PlacePhotos) and provenance fields. Backend instruction-resolution propagation is CONTRACT.
     vehicles: client fleet writes/assignments, batched to take back an existing
       vehicle when assigning another; driver queries its assigned vehicle.
     driver_stats: read-only backend summary on Driver detail.

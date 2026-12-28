@@ -47,4 +47,33 @@ void main() {
 
     expect(lines, ['Sat 10 Oct 2026, 5:42:10 am', 'Run 3 - Stop 5 of 60 - Caf- M-kihi, 12 Orari Street']);
   });
+
+  group('a drop-off photo (shrink)', () {
+    test('is as small as a delivery photo, without the stamp', () {
+      final small = PhotoStamp.shrinkSync(photo(2400, 1800))!;
+      final decoded = img.decodeJpg(small)!;
+      expect((decoded.width, decoded.height), (1280, 960));
+      // The bottom, where a delivery photo has its dark bar, is still sky.
+      expect(decoded.getPixel(20, decoded.height - 10).r, greaterThan(180));
+    });
+
+    test('a photo already small enough keeps its size', () {
+      final decoded = img.decodeJpg(PhotoStamp.shrinkSync(photo(640, 480))!)!;
+      expect((decoded.width, decoded.height), (640, 480));
+    });
+
+    test('leaves out what the picked photo said about the phone and the place', () {
+      final original = img.Image(width: 100, height: 80);
+      original.exif.imageIfd['Make'] = 'Somebody';
+      final bytes = Uint8List.fromList(img.encodeJpg(original));
+      expect(img.decodeJpg(bytes)!.exif.imageIfd['Make'].toString(), contains('Somebody'));
+
+      expect(img.decodeJpg(PhotoStamp.shrinkSync(bytes)!)!.exif.isEmpty, isTrue);
+    });
+
+    test('a file that is not a photo is refused, not uploaded', () {
+      expect(PhotoStamp.shrinkSync(Uint8List.fromList('%PDF-1.4 not a photo'.codeUnits)), isNull);
+      expect(PhotoStamp.shrinkSync(Uint8List(0)), isNull);
+    });
+  });
 }

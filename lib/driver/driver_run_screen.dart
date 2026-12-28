@@ -39,6 +39,7 @@ class DriverRunScreen extends StatefulWidget {
     this.startTime,
     this.endTime,
     this.vehicle,
+    this.openStopId,
   });
 
   final AuthState authState;
@@ -50,6 +51,10 @@ class DriverRunScreen extends StatefulWidget {
   /// The vehicle to drive, for a run still to come.
   final String? vehicle;
 
+  /// A stop to call out and open once the run has loaded - picked in the
+  /// search over every route.
+  final String? openStopId;
+
   @override
   State<DriverRunScreen> createState() => _DriverRunScreenState();
 }
@@ -57,7 +62,10 @@ class DriverRunScreen extends StatefulWidget {
 class _DriverRunScreenState extends State<DriverRunScreen> with RunTrackWatcher {
   StopHighlight? _highlight;
 
-  /// The stops as last streamed, for "Find a stop" in the app bar - which
+  /// [DriverRunScreen.openStopId] until it has been opened, once.
+  late String? _toOpen = widget.openStopId;
+
+  /// The stops as last streamed, for the search under the app bar - which
   /// sits outside the streams.
   List<QueryDocumentSnapshot<Map<String, dynamic>>> _docs = const [];
 
@@ -69,8 +77,23 @@ class _DriverRunScreenState extends State<DriverRunScreen> with RunTrackWatcher 
       for (final doc in docs) RunStop.searchable(doc.id, doc.data()),
     ]);
     if (index == null || !mounted || index >= docs.length) return;
-    setState(() => _highlight = StopHighlight.after(_highlight, docs[index].id));
-    _showStop(index + 1, docs[index].data());
+    _open(index, docs[index]);
+  }
+
+  void _open(int index, QueryDocumentSnapshot<Map<String, dynamic>> doc) {
+    setState(() => _highlight = StopHighlight.after(_highlight, doc.id));
+    _showStop(index + 1, doc.data());
+  }
+
+  /// Opens the stop this screen was asked for, once it has streamed in.
+  void _openPicked() {
+    final index = _toOpen == null ? -1 : _docs.indexWhere((doc) => doc.id == _toOpen);
+    if (index < 0) return;
+    _toOpen = null;
+    final doc = _docs[index];
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _open(index, doc);
+    });
   }
 
   Future<LatLng?>? _depotFuture;
@@ -104,6 +127,7 @@ class _DriverRunScreenState extends State<DriverRunScreen> with RunTrackWatcher 
           if (raw is Map) StopItem.fromMap(Map<String, dynamic>.from(raw)),
       ],
       instructions: data['instructions'] as String?,
+      placePhotoUrl: data['place_photo_url'] as String?,
       phone: data['phone'] as String?,
       deliveredAt: (data['delivered_at'] as Timestamp?)?.toDate().onBusinessClock,
       photoUrl: data['pod_photo_url'] as String?,
@@ -118,10 +142,13 @@ class _DriverRunScreenState extends State<DriverRunScreen> with RunTrackWatcher 
       appBar: AppBar(
         title: Text(widget.routeName, overflow: TextOverflow.ellipsis),
         actions: [
-          IconButton(tooltip: 'Find a stop', icon: const Icon(Icons.search_rounded), onPressed: _findStop),
           // The original sheet the owner uploaded for this run.
           RunSheetPdfButton(routeName: widget.routeName, runId: widget.runId),
         ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(StopSearchBar.height),
+          child: StopSearchBar(label: 'Search this run', onTap: _findStop),
+        ),
       ),
       body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
         stream: runRef.snapshots(),
@@ -141,6 +168,7 @@ class _DriverRunScreenState extends State<DriverRunScreen> with RunTrackWatcher 
                   if (doc.data()['excluded'] != true) doc,
               ];
               _docs = docs;
+              _openPicked();
               final stops = [for (final doc in docs) ?RunStop.fromDoc(doc)];
               final listing = RunListing.fromMap(widget.runId, run ?? const {}, routeName: widget.routeName);
               // Done: the path driven, for the map and the summary.

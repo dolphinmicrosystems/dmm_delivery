@@ -9,6 +9,7 @@ import '../../models/route_lock.dart';
 import '../../models/route_name.dart';
 import '../../services/route_assigner.dart';
 import '../../services/route_renamer.dart';
+import '../../services/route_stops_loader.dart';
 import '../../state/auth_state.dart';
 import '../../theme/app_colors.dart';
 import '../../util/app_log.dart';
@@ -16,6 +17,7 @@ import '../../util/business_clock.dart';
 import '../../widgets/primary_button.dart';
 import '../../widgets/schedule_run_sheet.dart';
 import '../../widgets/section_label.dart';
+import '../../widgets/stop_search_delegate.dart';
 import '../../widgets/surface_card.dart';
 import 'route_map_screen.dart';
 import 'upload_run_sheet_screen.dart';
@@ -45,8 +47,14 @@ class OwnerRoutesScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     AppLog.owner('OwnerRoutesScreen build', {'uid': authState.user?.uid});
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
+        StopSearchBar(
+          label: 'Search every route',
+          inset: 0,
+          onTap: () => findOnAnyRoute(context, authState),
+        ),
+        const SizedBox(height: 8),
         const SectionLabel('Your routes'),
         const SizedBox(height: 8),
         _CircuitList(authState: authState),
@@ -74,6 +82,23 @@ void startUpload(
   Navigator.of(context).push(
     MaterialPageRoute(
       builder: (_) => UploadRunSheetScreen(authState: authState, roundKey: roundKey, roundLabel: roundLabel),
+    ),
+  );
+}
+
+/// The search over every route's stops, from the owner's top bar and the Routes
+/// tab: "who is on what route?" without opening each one. Lands on the route,
+/// with the stop picked open.
+Future<void> findOnAnyRoute(BuildContext context, AuthState authState) async {
+  final ownerUid = authState.ownerUid;
+  if (ownerUid == null) return;
+  final pick = await searchAllRoutes(context, () => RouteStopsLoader.load(ownerUid));
+  if (pick == null || !context.mounted) return;
+  final roundKey = pick.route.roundKey, stopId = pick.stop?.id;
+  AppLog.owner('found on a route', {'roundKey': roundKey, 'stopId': stopId});
+  await Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => RouteMapScreen(authState: authState, roundKey: roundKey, openStopId: stopId),
     ),
   );
 }

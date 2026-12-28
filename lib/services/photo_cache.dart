@@ -9,12 +9,12 @@ import 'package:path_provider/path_provider.dart';
 
 import '../util/app_log.dart';
 
-/// Delivery photos kept on this phone after the first view, so a photo opens
-/// instantly the next time and is downloaded (and billed, once it is in
-/// Nearline or Coldline storage) only once.
+/// Delivery and drop-off photos kept on this phone after the first view, so a
+/// photo opens instantly the next time and is downloaded (and billed, once it
+/// is in Nearline or Coldline storage) only once.
 ///
 /// A photo never changes after it is uploaded: each upload has its own name
-/// (`{stopId}-{millis}.jpg`, DeliveryWriter), so a cached copy can never be
+/// (`...-{millis}.jpg`, DeliveryWriter and PlacePhotos), so a cached copy can never be
 /// out of date and is never checked again. Files live in the app's cache
 /// folder, which Android may empty when the phone runs low on space, and
 /// uninstalling the app removes them. Either way the photo is simply
@@ -46,7 +46,15 @@ class PhotoCache {
       return file.readAsBytes();
     }
     final bytes = await fetch(gsUrl);
+    await keep(gsUrl, bytes);
+    return bytes;
+  }
+
+  /// Keeps [bytes] as the photo at [gsUrl]: after a download, or straight after
+  /// this phone uploaded it, so its own photo isn't downloaded back.
+  static Future<void> keep(String gsUrl, Uint8List bytes) async {
     try {
+      final file = File('${(await folder()).path}/${fileName(gsUrl)}');
       // Written beside it, then renamed: a half-written file is never read as a photo.
       final part = File('${file.path}.part');
       await part.writeAsBytes(bytes, flush: true);
@@ -55,7 +63,6 @@ class PhotoCache {
     } catch (error, stack) {
       AppLog.owner.error('photo cache write failed', error, stack); // shown anyway, just not kept
     }
-    return bytes;
   }
 
   /// The cached file's name: a hash of the link, so any link is a safe file name.

@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../models/route_card_stops.dart';
 import '../models/run_stop.dart';
 import '../models/run_time.dart';
 import '../services/depot_locator.dart';
@@ -23,8 +24,8 @@ import 'route_starter.dart';
 /// a route can see where it goes the day they are given it. It is read from
 /// the route card (`circuits.stops_summary` - name, address, order) and the
 /// geocode cache (`addresses`, for each stop's pin), both of which a driver may
-/// read. The card also carries what to deliver and the instructions (from the
-/// latest sheet), shown when a stop is tapped.
+/// read. The card also carries what to deliver, the instructions and the drop-off
+/// photo (from the latest sheet), shown when a stop is tapped.
 ///
 /// When the driver is scheduled on the route today, "Start this route today"
 /// gets today's run from the backend and opens the driving screen
@@ -39,6 +40,8 @@ class DriverRouteScreen extends StatefulWidget {
     this.vehicle,
     this.authState,
     this.canStartToday = false,
+    this.mine = true,
+    this.openStopId,
   });
 
   final String roundKey;
@@ -52,6 +55,14 @@ class DriverRouteScreen extends StatefulWidget {
   final AuthState? authState;
   final bool canStartToday;
 
+  /// False for a route found by searching that isn't this driver's: the plan
+  /// to look at, without its run sheet or a way to start it.
+  final bool mine;
+
+  /// A stop to call out and open once the route has loaded
+  /// (RouteCardStops.idAt).
+  final String? openStopId;
+
   @override
   State<DriverRouteScreen> createState() => _DriverRouteScreenState();
 }
@@ -60,14 +71,30 @@ class _DriverRouteScreenState extends State<DriverRouteScreen> {
   late final Future<_Route?> _route = _load();
   StopHighlight? _highlight;
 
+  @override
+  void initState() {
+    super.initState();
+    if (widget.openStopId case final id?) _openPicked(id);
+  }
+
+  Future<void> _openPicked(String id) async {
+    final _Route? route;
+    try {
+      route = await _route;
+    } catch (_) {
+      return; // the screen itself says it couldn't load
+    }
+    if (route == null || !mounted) return;
+    final index = route.card.indexOf(id);
+    if (index >= 0) _open(route, index);
+  }
+
   Future<_Route?> _load() async {
     final db = FirebaseFirestore.instance;
     final circuit = (await db.collection('circuits').doc(widget.roundKey).get()).data();
     if (circuit == null) return null;
-    final summary = [
-      for (final raw in (circuit['stops_summary'] as List?) ?? const [])
-        if (raw is Map) Map<String, dynamic>.from(raw),
-    ]..sort((a, b) => ((a['seq_order'] as num?) ?? 0).compareTo((b['seq_order'] as num?) ?? 0));
+    final card = RouteCardStops.of(circuit);
+    final summary = card.entries;
 
     // Pins from the geocode cache, 30 keys a query (Firestore's `in` limit).
     final keys = {for (final stop in summary) ?stop['address_key'] as String?}.toList();
@@ -82,12 +109,12 @@ class _DriverRouteScreenState extends State<DriverRouteScreen> {
     }
 
     return _Route(
-      summary: summary,
+      card: card,
       stops: [
         for (final (index, stop) in summary.indexed)
           if (pins[stop['address_key']] case final pin?)
             RunStop(
-              id: '${stop['address_key']}-$index',
+              id: card.idAt(index),
               seqOrder: index,
               customerName: stop['customer_name'] as String? ?? '',
               address: stop['address'] as String? ?? '',
@@ -114,6 +141,7 @@ class _DriverRouteScreenState extends State<DriverRouteScreen> {
           if (raw is Map) StopItem.fromMap(Map<String, dynamic>.from(raw)),
       ],
       instructions: stop['instructions'] as String?,
+      placePhotoUrl: stop['place_photo_url'] as String?,
       missingItemsNote: hasItems ? null : "Shows here once the route's next run sheet is confirmed.",
     );
   }
@@ -121,12 +149,12 @@ class _DriverRouteScreenState extends State<DriverRouteScreen> {
   /// Search every stop on the card - pinned or not - then do what tapping its
   /// row does: pulse the pin (panning to it) and open what to deliver there.
   Future<void> _findStop(_Route route) async {
-    final all = [
-      for (final (index, stop) in route.summary.indexed)
-        RunStop.searchable('${stop['address_key']}-$index', stop),
-    ];
-    final index = await searchForStop(context, all);
+    final index = await searchForStop(context, route.card.searchable);
     if (index == null || !mounted || index >= route.summary.length) return;
+    _open(route, index);
+  }
+
+  void _open(_Route route, int index) {
     final stop = route.summary[index];
     final pinned = route.stops.where((s) => s.addressKey == stop['address_key']);
     if (pinned.isNotEmpty) setState(() => _highlight = StopHighlight.after(_highlight, pinned.first.id));
@@ -140,20 +168,22 @@ class _DriverRouteScreenState extends State<DriverRouteScreen> {
       appBar: AppBar(
         title: Text(widget.routeName, overflow: TextOverflow.ellipsis),
         actions: [
-          // Shown once the route has loaded - there is nothing to search before.
-          FutureBuilder<_Route?>(
-            future: _route,
-            builder: (context, snapshot) => snapshot.data == null
-                ? const SizedBox.shrink()
-                : IconButton(
-                    tooltip: 'Find a stop',
-                    icon: const Icon(Icons.search_rounded),
-                    onPressed: () => _findStop(snapshot.data!),
-                  ),
-          ),
           // The route's latest run sheet, as the owner uploaded it.
-          RunSheetPdfButton(routeName: widget.routeName, roundKey: widget.roundKey),
+          if (widget.mine) RunSheetPdfButton(routeName: widget.routeName, roundKey: widget.roundKey),
         ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(StopSearchBar.height),
+          child: FutureBuilder<_Route?>(
+            future: _route,
+            builder: (context, snapshot) {
+              final route = snapshot.data;
+              return StopSearchBar(
+                label: route == null ? 'Search stops' : 'Search ${route.summary.length} stops',
+                onTap: route == null ? null : () => _findStop(route),
+              );
+            },
+          ),
+        ),
       ),
       body: FutureBuilder<_Route?>(
         future: _route,
@@ -219,7 +249,10 @@ class _DriverRouteScreenState extends State<DriverRouteScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Your route', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                      Text(
+                        widget.mine ? 'Your route' : 'Not your route - to look at only',
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                      ),
                       const SizedBox(height: 8),
                       for (final (label, value) in [
                         ('Stops', '${route.summary.length}'),
@@ -252,13 +285,7 @@ class _DriverRouteScreenState extends State<DriverRouteScreen> {
               ),
               for (final (index, stop) in route.summary.indexed)
                 ListTile(
-                  onTap: () {
-                    final pinned = route.stops.where((s) => s.addressKey == stop['address_key']);
-                    if (pinned.isNotEmpty) {
-                      setState(() => _highlight = StopHighlight.after(_highlight, pinned.first.id));
-                    }
-                    _showStop(index + 1, stop);
-                  },
+                  onTap: () => _open(route, index),
                   leading: StopPin(number: index + 1, compact: true),
                   title: Text(
                     stop['customer_name'] as String? ?? '',
@@ -279,10 +306,12 @@ class _DriverRouteScreenState extends State<DriverRouteScreen> {
 }
 
 class _Route {
-  const _Route({required this.summary, required this.stops, required this.depot});
+  const _Route({required this.card, required this.stops, required this.depot});
+
+  final RouteCardStops card;
 
   /// Every stop in order, as the route card lists them.
-  final List<Map<String, dynamic>> summary;
+  List<Map<String, dynamic>> get summary => card.entries;
 
   /// The stops with a pin, for the map.
   final List<RunStop> stops;

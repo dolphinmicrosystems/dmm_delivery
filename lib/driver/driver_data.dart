@@ -21,11 +21,21 @@ import '../util/app_log.dart';
 /// (assign_route_runs.py), so a route assigned after its sheet was confirmed
 /// still reaches the driver.
 class DriverData {
-  const DriverData({required this.runs, required this.routeNames, required this.assignments, this.vehicle});
+  const DriverData({
+    required this.runs,
+    required this.routeNames,
+    required this.assignments,
+    this.routeCards = const {},
+    this.vehicle,
+  });
 
   final List<RunListing> runs;
   final Map<String, String> routeNames;
   final List<RouteAssignment> assignments;
+
+  /// Every route card of the business (`circuits`), by route: its stops, for
+  /// the search over every route (RouteCardStops).
+  final Map<String, Map<String, dynamic>> routeCards;
 
   /// Null when the owner hasn't assigned them one.
   final Vehicle? vehicle;
@@ -88,6 +98,7 @@ class DriverDataBuilder extends StatelessWidget {
                       RunListing.fromDoc(doc, routeName: routeNames[doc.data()['round_key']]),
                   ],
                   routeNames: routeNames,
+                  routeCards: {for (final doc in circuitsSnap.data!.docs) doc.id: doc.data()},
                   assignments: [for (final doc in assignmentsSnap.data!.docs) RouteAssignment.fromDoc(doc)],
                   // Optional: a vehicle that fails to load must not hide runs.
                   vehicle: vehicleSnap.data?.docs.isNotEmpty == true

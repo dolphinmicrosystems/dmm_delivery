@@ -123,6 +123,9 @@ RunSheetReviewScreen   → reads delivery_run/{runId}/delivery_stop (seq_order),
                          + tap-a-pin + remove-a-stop + per-product load-out totals
                          + editable route name + "Add stop" (see RouteMapScreen);
                          writes status (+ manual_order, route_name/route_name_source) back
+                         + whether the whole PDF was read (`SheetCheck` in run_sheet_diff.dart, tested): the
+                         sheet's own order and unit totals against what the backend's parser got
+                         + the stops with no pin, by name (they are on the run, driven last)
 RouteMapScreen         → circuits/{roundKey} → delivery_run/{latest} (streamed: road path, times) + its
                          stops (excluded ones filtered out). Long-press/handle to drag, ✕ to remove, Undo;
                          saved at once by RouteEditor (seq_order/excluded + order_revision +1), after which
@@ -190,10 +193,23 @@ run sheet) *and* the stop on that run (`instructions` + `instructions_source: ow
 once and is told (the backend's notify-stop-change). Route renames, stop edits and newly confirmed sheets also
 notify the run's driver from the backend; nothing in the app sends them.
 
+**The owner's drop-off photo** (where to leave it) works the same way, per address:
+- **Adding one:** `DropOffPhotoEditor` (`lib/widgets/drop_off_photo.dart`, tested) on `StopInstructionsSheet` (route
+  and run screens) and on the review screen's stop sheet (tap a pin, or "Add drop-off photo" on a card). Camera or
+  the phone's photos. Saved as soon as it is picked, never by Confirm or Save.
+- **Saving:** `PlacePhotos` (`lib/services/place_photos.dart`) shrinks it (`PhotoStamp.shrink`: 1280 px, JPEG 70, no
+  stamp, no EXIF), uploads `{ownerUid}/places/{addressKey}-{millis}.jpg` to the pod-photos bucket, and links it in one
+  batch: `stop_instructions.owner_photo_url` (later sheets) and the stop's `place_photo_url` (now). A change is
+  always a new file. Remove sets both links to null; the file stays.
+- **The driver** sees "Where to leave it" in `showStopDetails` and, once arrived or with the panel open, on the
+  driving screen. The backend tells every driver on the route ("New drop-off photo: …"); photos added on a draft
+  are counted in "Run sheet ready" on Confirm.
+- `PodPhoto` reloads when its `url` changes: the driving panel is one widget for every stop in turn.
+
 Collections touched from the client: `stop_additions` (create a request, read its answer), `circuits` (read, delete, and a rename limited to
 `round`/`round_source`), `delivery_run/{id}/delivery_stop`, `run_sheet_upload`, `driver_invitations`,
-`addresses` (read-only geocode cache), `stop_instructions` (owner override field only — Firestore rules
-allow that one field directly, no function needed), `app_settings/invitations` (invitation TTL), `user_profiles/{uid}` (own profile; owners may read any).
+`addresses` (read-only geocode cache), `stop_instructions` (the owner's instructions and drop-off photo only — Firestore rules
+allow those fields directly, no function needed), `app_settings/invitations` (invitation TTL), `user_profiles/{uid}` (own profile; owners may read any).
 
 **The Runs tab is real data only.** It replaced the "Maps" board, which was built on the rider-board
 function's mock route shape and randomised driver position; that board, `RiderBoardApi` and its models
@@ -499,7 +515,7 @@ markers itself via `flutter_map`; every map draws `BasemapLayer` (see Basemaps b
         pixels in plain ASCII (the bitmap font can't draw accents or "·").
       - **One folder per run** (`{ownerUid}/{runId}/{stopId}-{millis}.jpg`, with `run_id`/`stop_id` metadata).
         A new name per upload, so a re-delivered stop never replaces a photo already cached.
-      - **Kept on the owner's phone after the first view** (`PhotoCache`, `lib/services/photo_cache.dart`,
+      - **Kept on the phone after the first view** (`PhotoCache`, `lib/services/photo_cache.dart`,
         tested): the app's cache folder, up to 600 photos, least recently opened go first. `PodPhoto` reads
         through it. Uninstalling or Android clearing the cache just means downloading again.
       - **The owner** sees them on the run: "Delivery photos (n)" opens `RunPhotosScreen` (a grid in route
@@ -792,10 +808,25 @@ they expect, and the sheet warns when the window is shorter than the estimate. T
 live in `RouteAssignment.activeAt`, which mirrors the backend's `domain/route_assignment.py`; keep them in
 step. Times are stored "HH:MM" and shown through `lib/models/run_time.dart`.
 
-Both stop lists have a **search** action (`searchForStop` in `lib/widgets/stop_search_delegate.dart`, matching
-logic in `lib/models/stop_search.dart`). Every word typed must appear somewhere on the stop: name, address,
-order number, docket, phone or product. Results whose name starts with the query rank first, then route
-order. Picking a result highlights the pin on both screens. The review screen then scrolls its list to the
+**Search** (`lib/widgets/stop_search_delegate.dart`, matching logic in `lib/models/stop_search.dart`, tested in
+`test/stop_search_test.dart`). Every word typed must appear somewhere on the stop: name, address, product, order
+number, docket, phone or instructions. Results whose name starts with the query rank first, then route order; a
+result found by something not on its face says what ("Order 5440").
+- **One route:** `StopSearchBar` ("Search 73 stops") under the top bar of the review and route screens, opening
+  `searchForStop`. On the review screen it sits in the body, not the app bar: the app bar is built before the stops
+  load, which left its old search icon greyed out. Stops without a pin are searched too (`notOnMap`, numbered last).
+- **Every route:** the magnifier in the owner's top bar and the bar on the Routes tab (`findOnAnyRoute`), as Spoke's
+  account search works. `RouteStopsLoader` reads each route's latest run's stops once per opening; `searchRoutes`
+  ranks across routes, and a route's name can be part of the query ("run 3 toyota"). A pick opens `RouteMapScreen`
+  with `openStopId`. Past runs aren't searched. A route that can't be read is named, never shown as "no match".
+- **The driver has both too** (`lib/driver/driver_search.dart`, tested in `test/driver_search_test.dart`): the
+  magnifier in their top bar and the bar on their Routes tab cover every route of the business, theirs first. Their
+  own next run is read stop by stop (phone and order number included) and opens as the run; every other route comes
+  from its route card (`RouteCardStops`: no phone, the rules refuse a colleague's run) and opens as the plan, marked
+  "not your route", with no Start and no PDF. `StopSearchBar` is on their run and route screens, and the driving
+  screen has a search button on the map whose result offers "Go here next".
+
+Picking a result highlights the pin on both screens. The review screen then scrolls its list to the
 card (the list is built lazily, so it jumps to a rough position first and then fine-tunes); the route
 screen opens the stop's sheet.
 

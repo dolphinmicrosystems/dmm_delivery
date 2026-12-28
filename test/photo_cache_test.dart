@@ -36,6 +36,13 @@ void main() {
     expect(names.every((name) => name.endsWith('.jpg')), isTrue);
   });
 
+  test('a photo this phone just uploaded is not downloaded back', () async {
+    const url = 'gs://bucket/owner/places/key-1.jpg';
+    await PhotoCache.keep(url, Uint8List.fromList([1, 2, 3]));
+    expect(await PhotoCache.load(url), [1, 2, 3]);
+    expect(downloads, isEmpty);
+  });
+
   test('a failed download is not kept, so the next view tries again', () async {
     PhotoCache.fetch = (gsUrl) async => throw StateError('offline');
     await expectLater(PhotoCache.load('gs://bucket/a.jpg'), throwsStateError);

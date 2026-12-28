@@ -10,13 +10,15 @@ import 'driving/driving_screen.dart';
 
 /// Opens what a driver's card stands for: the day's run when its run sheet
 /// exists (DriverRunScreen), else the route as planned (DriverRouteScreen).
-/// Every card the driver sees opens - none is a dead end.
+/// Every card the driver sees opens - none is a dead end. [openStopId] is the
+/// stop to open on it, picked in a search.
 void openDriverCard(
   BuildContext context,
   AuthState authState,
   DriverRunCard card, {
   String? vehicle,
   bool canStartToday = false,
+  String? openStopId,
 }) {
   final run = card.run;
   final past = run != null && run.phase(BusinessClock.now()) == RunPhase.past;
@@ -31,6 +33,7 @@ void openDriverCard(
               endTime: card.end,
               // History doesn't record which vehicle was used.
               vehicle: past ? null : vehicle,
+              openStopId: openStopId,
             )
           : DriverRouteScreen(
               roundKey: card.booking!.roundKey,
@@ -40,6 +43,7 @@ void openDriverCard(
               vehicle: vehicle,
               authState: authState,
               canStartToday: canStartToday,
+              openStopId: openStopId,
             ),
     ),
   );
@@ -53,6 +57,7 @@ void openDriverRoute(
   required AuthState authState,
   String? vehicle,
   bool canStartToday = false,
+  String? openStopId,
 }) {
   Navigator.of(context).push(
     MaterialPageRoute(
@@ -64,6 +69,7 @@ void openDriverRoute(
         vehicle: vehicle,
         authState: authState,
         canStartToday: canStartToday,
+        openStopId: openStopId,
       ),
     ),
   );

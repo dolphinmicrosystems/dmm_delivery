@@ -2,9 +2,11 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../services/depot_locator.dart';
+import '../services/place_photos.dart';
 import '../state/auth_state.dart';
 import '../theme/app_colors.dart';
 import '../util/app_log.dart';
+import 'drop_off_photo.dart';
 import 'pill_badge.dart';
 import 'primary_button.dart';
 
@@ -14,6 +16,9 @@ import 'primary_button.dart';
 /// on. Writes directly to stop_instructions/{addressKey}.owner_instructions
 /// (firestore.rules allows this specific field directly from the client -
 /// no Cloud Function needed for a plain text edit).
+///
+/// And the stop's drop-off photo, kept per address in the same way but saved
+/// as soon as it is taken or chosen (DropOffPhotoEditor, PlacePhotos).
 class StopInstructionsSheet extends StatefulWidget {
   const StopInstructionsSheet({super.key, required this.authState, required this.stopDoc});
 
@@ -80,7 +85,10 @@ class _StopInstructionsSheetState extends State<StopInstructionsSheet> {
   @override
   Widget build(BuildContext context) {
     final source = _stop['instructions_source'] as String? ?? 'none';
-    return Padding(
+    final ownerUid = widget.authState.ownerUid, userUid = widget.authState.user?.uid;
+    final addressKey = _addressKey;
+    // Scrolls: with a photo and the keyboard up it is taller than the screen.
+    return SingleChildScrollView(
       padding: EdgeInsets.only(
         left: 20,
         right: 20,
@@ -119,8 +127,20 @@ class _StopInstructionsSheetState extends State<StopInstructionsSheet> {
               border: OutlineInputBorder(),
             ),
           ),
+          if (PlacePhotos.available && ownerUid != null && userUid != null && addressKey != null) ...[
+            const SizedBox(height: 16),
+            DropOffPhotoEditor(
+              url: _stop['place_photo_url'] as String?,
+              caption: _stop['customer_name'] as String? ?? _stop['address'] as String? ?? 'Drop-off photo',
+              savedNote: 'Saved. Your driver will see it.',
+              onPicked: (picked) => PlacePhotos(ownerUid: ownerUid, userUid: userUid)
+                  .save(stop: widget.stopDoc.reference, addressKey: addressKey, picked: picked),
+              onRemove: () => PlacePhotos(ownerUid: ownerUid, userUid: userUid)
+                  .remove(stop: widget.stopDoc.reference, addressKey: addressKey),
+            ),
+          ],
           const SizedBox(height: 16),
-          PrimaryButton(label: _saving ? 'Saving…' : 'Save', onPressed: _saving ? null : _save),
+          PrimaryButton(label: _saving ? 'Saving…' : 'Save instructions', onPressed: _saving ? null : _save),
         ],
       ),
     );

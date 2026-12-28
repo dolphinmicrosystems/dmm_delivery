@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/delivery_estimate.dart';
 import '../models/run_stop.dart';
 import '../theme/app_colors.dart';
+import 'drop_off_photo.dart';
 import 'route_preview_map.dart';
 
 /// One stop as a card: where it is in the sequence, who it is, and exactly
@@ -19,7 +20,14 @@ import 'route_preview_map.dart';
 /// passes the handle in as `trailing`; nothing about reordering lives here,
 /// so the same card can be reused anywhere a stop needs rendering.
 class StopCard extends StatelessWidget {
-  const StopCard({super.key, required this.stop, required this.position, this.arrival, this.trailing});
+  const StopCard({
+    super.key,
+    required this.stop,
+    required this.position,
+    this.arrival,
+    this.onPhoto,
+    this.trailing,
+  });
 
   final RunStop stop;
 
@@ -30,6 +38,10 @@ class StopCard extends StatelessWidget {
   /// How long after leaving the depot the van reaches this stop, when the
   /// host has an estimate for the current order.
   final Duration? arrival;
+
+  /// Opens the stop's drop-off photo, or the way to add one. Null where the
+  /// card is only read: it then just says when there is a photo.
+  final VoidCallback? onPhoto;
 
   final Widget? trailing;
 
@@ -142,6 +154,13 @@ class StopCard extends StatelessWidget {
                       ),
                     ],
                   ),
+                ],
+                if (onPhoto case final open?) ...[
+                  const SizedBox(height: 4),
+                  DropOffPhotoLink(hasPhoto: stop.placePhotoUrl != null, onTap: open),
+                ] else if (stop.placePhotoUrl != null) ...[
+                  const SizedBox(height: 6),
+                  const HasDropOffPhoto(),
                 ],
               ],
             ),
