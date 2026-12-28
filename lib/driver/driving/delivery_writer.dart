@@ -69,20 +69,26 @@ class DeliveryWriter {
   /// Uploads [photo] (if any - already stamped and shrunk by PhotoStamp),
   /// then marks the stop delivered.
   ///
-  /// The photo lives at `{ownerUid}/{runId}/{stopId}.jpg`: one folder per
-  /// run, so a run's evidence is one listing, and the stop's `pod_photo_url`
-  /// points at it.
+  /// The photo lives at `{ownerUid}/{runId}/{stopId}-{millis}.jpg`: one
+  /// folder per run, so a run's evidence is one listing, and the stop's
+  /// `pod_photo_url` points at it. Each upload gets its own name, so a stop
+  /// delivered again after an undo never replaces a photo an owner's phone
+  /// has already cached (PhotoCache), and the upload says so: kept for a year.
   ///
   /// [note] (`rider_note`) says how, when it wasn't a tap at the door: the
   /// countdown after driving away writes one, so the owner can tell.
   Future<void> delivered(String stopId, {Position? position, Uint8List? photo, String? note}) async {
     String? photoUrl;
     if (photo != null && photosAvailable) {
-      final path = '$ownerUid/$runId/$stopId.jpg';
+      final path = '$ownerUid/$runId/$stopId-${DateTime.now().millisecondsSinceEpoch}.jpg';
       final ref = FirebaseStorage.instanceFor(bucket: Backend.podPhotosBucket).ref(path);
       await ref.putData(
         photo,
-        SettableMetadata(contentType: 'image/jpeg', customMetadata: {'run_id': runId, 'stop_id': stopId}),
+        SettableMetadata(
+          contentType: 'image/jpeg',
+          cacheControl: 'private, max-age=31536000, immutable',
+          customMetadata: {'run_id': runId, 'stop_id': stopId},
+        ),
       );
       photoUrl = '${Backend.podPhotosBucket}/$path';
     }

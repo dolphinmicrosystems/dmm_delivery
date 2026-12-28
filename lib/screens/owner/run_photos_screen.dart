@@ -12,7 +12,7 @@ import '../../widgets/pod_photo.dart';
 ///
 /// Each photo is the driver's camera shot, shrunk and stamped on the phone
 /// with the time it was taken and the run and stop (PhotoStamp), stored at
-/// `{ownerUid}/{runId}/{stopId}.jpg` in the pod-photos bucket, and linked
+/// `{ownerUid}/{runId}/{stopId}-{millis}.jpg` in the pod-photos bucket, and linked
 /// from its stop's `pod_photo_url`. storage_pod_photos.rules lets the
 /// business's owners read them.
 class RunPhotosScreen extends StatelessWidget {
