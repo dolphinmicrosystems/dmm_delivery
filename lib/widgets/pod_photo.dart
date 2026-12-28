@@ -1,10 +1,13 @@
-import 'package:firebase_storage/firebase_storage.dart';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
+import '../services/photo_cache.dart';
 import '../theme/app_colors.dart';
 import '../util/app_log.dart';
 
-/// A delivery photo from its `gs://bucket/path` link.
+/// A delivery photo from its `gs://bucket/path` link, kept on the phone after
+/// the first view (PhotoCache).
 class PodPhoto extends StatefulWidget {
   const PodPhoto({super.key, required this.url, this.fit = BoxFit.contain});
 
@@ -16,29 +19,22 @@ class PodPhoto extends StatefulWidget {
 }
 
 class _PodPhotoState extends State<PodPhoto> {
-  late final Future<String> _download = _resolve(widget.url);
-
-  static Future<String> _resolve(String gsUrl) {
-    final match = RegExp(r'^gs://([^/]+)/(.+)$').firstMatch(gsUrl);
-    if (match == null) throw ArgumentError('not a gs:// link');
-    return FirebaseStorage.instanceFor(bucket: 'gs://${match.group(1)}').ref(match.group(2)).getDownloadURL();
-  }
+  late final Future<Uint8List> _photo = PhotoCache.load(widget.url);
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<String>(
-      future: _download,
+    return FutureBuilder<Uint8List>(
+      future: _photo,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          AppLog.owner.error('photo link failed', snapshot.error, snapshot.stackTrace);
+          AppLog.owner.error('photo load failed', snapshot.error, snapshot.stackTrace);
           return const _Placeholder(icon: Icons.broken_image_outlined);
         }
         if (!snapshot.hasData) return const _Placeholder(icon: Icons.photo_outlined);
-        return Image.network(
+        return Image.memory(
           snapshot.data!,
           fit: widget.fit,
-          loadingBuilder: (context, child, progress) =>
-              progress == null ? child : const _Placeholder(icon: Icons.photo_outlined),
+          gaplessPlayback: true,
           errorBuilder: (context, error, stack) => const _Placeholder(icon: Icons.broken_image_outlined),
         );
       },

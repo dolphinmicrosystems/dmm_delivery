@@ -490,14 +490,18 @@ markers itself via `flutter_map`; every map draws `BasemapLayer` (see Basemaps b
       60 m plus GPS accuracy (`DrivingLogic.isNear`), never from far away. The exception is a phone with
       no location (off, or permission refused), so the driver is never stuck. That writes
       `arrived_at`. Then **Take photo & deliver** (camera via `image_picker`, uploaded to
-      `InfraConfig.podPhotosBucket` at `{ownerUid}/{runId}/{stopId}.jpg`) or deliver without one. This
+      `InfraConfig.podPhotosBucket` at `{ownerUid}/{runId}/{stopId}-{millis}.jpg`) or deliver without one. This
       writes `status`, `delivered_at`, `pod_photo_url` and `delivered_lat`/`lng`/`accuracy_m`, all through
       `DeliveryWriter`. End run asks first if stops are left.
     - **Photos are evidence** (`PhotoStamp`, the `image` package, in a background isolate):
       - **Smaller:** at most 1280 px on the long side, JPEG quality 70, about 150-300 KB.
       - **Stamped:** a dark bar with the date and time taken, and run / stop / customer, burned into the
         pixels in plain ASCII (the bitmap font can't draw accents or "·").
-      - **One folder per run** (`{ownerUid}/{runId}/{stopId}.jpg`, with `run_id`/`stop_id` metadata).
+      - **One folder per run** (`{ownerUid}/{runId}/{stopId}-{millis}.jpg`, with `run_id`/`stop_id` metadata).
+        A new name per upload, so a re-delivered stop never replaces a photo already cached.
+      - **Kept on the owner's phone after the first view** (`PhotoCache`, `lib/services/photo_cache.dart`,
+        tested): the app's cache folder, up to 600 photos, least recently opened go first. `PodPhoto` reads
+        through it. Uninstalling or Android clearing the cache just means downloading again.
       - **The owner** sees them on the run: "Delivery photos (n)" opens `RunPhotosScreen` (a grid in route
         order; tap to zoom). The header also shows started / finished / total time.
     - **Driving away without a tap** (`_checkLeftStop`): a stop the van stood at (`DrivingLogic.hasStoppedAt`:
