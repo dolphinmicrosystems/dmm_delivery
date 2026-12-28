@@ -5,6 +5,7 @@ import '../models/delivery_estimate.dart';
 import '../models/driver_stats.dart';
 import '../theme/app_colors.dart';
 import '../util/app_log.dart';
+import '../util/business_clock.dart';
 import 'pill_badge.dart';
 import 'section_label.dart';
 import 'stat_tile.dart';
@@ -44,7 +45,7 @@ class DrivingRecord extends StatelessWidget {
           AppLog.owner.error('driver stats stream failed', snapshot.error, snapshot.stackTrace);
         }
         final stats = snapshot.hasData ? DriverStats.fromSnapshot(snapshot.data!) : DriverStats.empty;
-        final year = DateTime.now().year;
+        final year = BusinessClock.now().year;
         final best = stats.bestRunIds;
         final routes = stats.routes;
         return Column(

@@ -1,9 +1,10 @@
-import '../models/route_assignment.dart';
 import '../models/driver_stats.dart';
+import '../models/route_assignment.dart';
 import '../models/run_listing.dart';
 import '../models/run_time.dart';
 import '../models/run_timing.dart';
 import '../models/schedule_plan.dart';
+import '../util/business_clock.dart';
 
 /// One card on the driver's Runs tabs: either a run (a confirmed run sheet,
 /// given to this driver), or a *booking* - a day the schedule puts them on a
@@ -84,7 +85,7 @@ class DriverSchedule {
       if (day != null) runDays.add(SchedulePlan.key(run.roundKey, _day(day)));
       final scheduled = RouteAssignment.activeAt(
         byRoute[run.roundKey] ?? const [],
-        DateTime((day ?? now).year, (day ?? now).month, (day ?? now).day, 12),
+        BusinessClock.at((day ?? now).year, (day ?? now).month, (day ?? now).day, 12),
       );
       cards[run.phase(now)]!.add(
         DriverRunCard.run(
@@ -110,7 +111,7 @@ class DriverSchedule {
         DriverRunCard.booking(
           RouteAssignment(
             roundKey: day.roundKey,
-            effectiveFrom: day.day,
+            effectiveFrom: BusinessClock.startOf(day.day),
             driverUid: day.driverUid,
             driverName: day.driverName,
             startTime: day.startTime,
@@ -202,7 +203,9 @@ class DriverSchedule {
     final day = relativeDayLabel(next.day, now);
     if (day == 'Today') {
       final start = parseStartTime(next.start);
-      final due = start == null ? null : DateTime(now.year, now.month, now.day, start.hour, start.minute);
+      final due = start == null
+          ? null
+          : BusinessClock.at(now.year, now.month, now.day, start.hour, start.minute);
       if (due != null && now.isAfter(due.add(RunTiming.lateStartAfter))) {
         return (text: '${next.routeName} was due at $at', tone: GreetingTone.warn);
       }
@@ -250,7 +253,7 @@ class DriverSchedule {
   }
 
   static DateTime _day(DateTime moment) {
-    final local = moment.toLocal();
+    final local = moment.onBusinessClock;
     return DateTime(local.year, local.month, local.day);
   }
 }

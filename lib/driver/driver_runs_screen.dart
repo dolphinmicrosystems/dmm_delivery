@@ -6,6 +6,7 @@ import '../models/run_listing.dart';
 import '../models/run_time.dart';
 import '../state/auth_state.dart';
 import '../theme/app_colors.dart';
+import '../util/business_clock.dart';
 import '../widgets/pill_badge.dart';
 import '../widgets/surface_card.dart';
 import 'driver_data.dart';
@@ -28,7 +29,7 @@ class DriverRunsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
+    final now = BusinessClock.now();
     final cards = DriverSchedule.build(
       driverUid: authState.user!.uid,
       runs: data.runs,

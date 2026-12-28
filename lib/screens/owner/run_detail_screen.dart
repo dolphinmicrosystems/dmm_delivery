@@ -14,6 +14,7 @@ import '../../services/depot_locator.dart';
 import '../../services/run_sheet_pdf.dart';
 import '../../state/auth_state.dart';
 import '../../theme/app_colors.dart';
+import '../../util/business_clock.dart';
 import '../../widgets/map_with_sheet.dart';
 import '../../widgets/route_preview_map.dart';
 import '../../widgets/run_summary_card.dart';
@@ -192,7 +193,7 @@ class _RunDetailScreenState extends State<RunDetailScreen> with RunTrackWatcher 
                           final doc = docs[index - 1];
                           final data = doc.data();
                           final isDone = data['status'] == 'delivered';
-                          final at = (data['delivered_at'] as Timestamp?)?.toDate().toLocal();
+                          final at = (data['delivered_at'] as Timestamp?)?.toDate().onBusinessClock;
                           return ListTile(
                             onTap: () {
                               setState(() => _highlight = StopHighlight.after(_highlight, doc.id));
@@ -300,7 +301,7 @@ class _RunDetailScreenState extends State<RunDetailScreen> with RunTrackWatcher 
         address: data['address'] as String? ?? '',
         items: RunStop.fromDoc(stop)?.items ?? const [],
         instructions: data['instructions'] as String?,
-        deliveredAt: (data['delivered_at'] as Timestamp?)?.toDate().toLocal(),
+        deliveredAt: (data['delivered_at'] as Timestamp?)?.toDate().onBusinessClock,
         photoUrl: data['pod_photo_url'] as String?,
         deliveryNote: data['rider_note'] as String?,
         actionLabel: 'Edit instructions',
@@ -347,9 +348,9 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
+    final now = BusinessClock.now();
     final status = listing.status(now);
-    final lastDrop = listing.lastDeliveredAt?.toLocal();
+    final lastDrop = listing.lastDeliveredAt?.onBusinessClock;
     final took = listing.actualDuration;
     final estimate = listing.estimatedTotal;
     final finish = endTime == null ? expectedFinish(startTime, estimate) : formatStartTime(endTime!);
@@ -374,10 +375,10 @@ class _Header extends StatelessWidget {
       },
       if (listing.nextStopName != null && status == RunStatus.onTheRoad) 'Next: ${listing.nextStopName}',
       // The driver's times: Start (or first delivery) to End (or last).
-      if (listing.started?.toLocal() case final started?)
+      if (listing.started?.onBusinessClock case final started?)
         [
           'Started ${formatClock(started.hour, started.minute)}',
-          if (listing.finished?.toLocal() case final finished?)
+          if (listing.finished?.onBusinessClock case final finished?)
             'finished ${formatClock(finished.hour, finished.minute)}',
           if (listing.totalTime case final total?) 'total ${DeliveryEstimate.format(total)}',
         ].join(' · '),

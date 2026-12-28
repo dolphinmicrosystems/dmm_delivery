@@ -6,6 +6,7 @@ import '../../services/route_assigner.dart';
 import '../../state/auth_state.dart';
 import '../../theme/app_colors.dart';
 import '../../util/app_log.dart';
+import '../../util/business_clock.dart';
 import '../../widgets/schedule_run_sheet.dart';
 
 /// Opens the scheduling sheet for one route and saves what the owner picks,
@@ -28,7 +29,7 @@ Future<void> scheduleRoute(
     authState: authState,
     roundKey: roundKey,
     routeName: routeName,
-    current: RouteAssignment.activeAt(assignments, date ?? DateTime.now()),
+    current: RouteAssignment.activeAt(assignments, date ?? BusinessClock.now()),
     date: date,
     oneDay: oneDay,
   );
@@ -90,6 +91,6 @@ Future<void> pickRouteAndSchedule(
 }
 
 String _currentDriver(List<RouteAssignment> assignments) {
-  final active = RouteAssignment.activeAt(assignments, DateTime.now());
+  final active = RouteAssignment.activeAt(assignments, BusinessClock.now());
   return active?.driverUid == null ? 'No driver' : 'Now: ${active!.driverName ?? 'a driver'}';
 }

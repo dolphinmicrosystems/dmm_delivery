@@ -4,6 +4,7 @@ import '../../models/driver_invitation.dart';
 import '../../state/auth_state.dart';
 import '../../theme/app_colors.dart';
 import '../../util/app_log.dart';
+import '../../util/business_clock.dart';
 import '../../widgets/surface_card.dart';
 import '../settings_store.dart';
 import 'save_setting.dart';
@@ -39,7 +40,7 @@ class EachDriverAlertsCard extends StatelessWidget {
         if (snapshot.hasError) {
           AppLog.owner.error('drivers for settings failed', snapshot.error, snapshot.stackTrace);
         }
-        final now = DateTime.now();
+        final now = BusinessClock.now();
         final drivers = trackable([
           for (final doc in snapshot.data?.docs ?? const []) DriverInvitation.fromDoc(doc, now: now),
         ]);

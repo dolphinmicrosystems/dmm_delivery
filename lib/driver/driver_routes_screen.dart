@@ -10,6 +10,7 @@ import '../widgets/surface_card.dart';
 import 'driver_data.dart';
 import 'driver_navigation.dart';
 import 'driver_schedule.dart';
+import '../util/business_clock.dart';
 
 /// The driver's Routes tab: the routes the owner has given them, each with
 /// its start time, and any they take over from a later date. Days they only
@@ -24,7 +25,7 @@ class DriverRoutesScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
+    final now = BusinessClock.now();
     final routes = DriverSchedule.routes(
       driverUid: authState.user!.uid,
       assignments: data.assignments,

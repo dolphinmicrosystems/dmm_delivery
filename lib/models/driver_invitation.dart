@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../util/business_clock.dart';
+
 /// What signing in against an invitation grants.
 ///
 /// Owners and drivers are invited through the same flow, because they need
@@ -299,16 +301,16 @@ class DriverInvitation {
       driverName: data['driver_name'] as String?,
       driverNameSource: data['driver_name_source'] as String?,
       acceptedUid: data['accepted_uid'] as String?,
-      invitedAt: (data['invited_at'] as Timestamp?)?.toDate(),
-      expiresAt: (data['expires_at'] as Timestamp?)?.toDate(),
-      acceptedAt: (data['accepted_at'] as Timestamp?)?.toDate(),
-      removedAt: (data['removed_at'] as Timestamp?)?.toDate(),
+      invitedAt: (data['invited_at'] as Timestamp?)?.toDate().onBusinessClock,
+      expiresAt: (data['expires_at'] as Timestamp?)?.toDate().onBusinessClock,
+      acceptedAt: (data['accepted_at'] as Timestamp?)?.toDate().onBusinessClock,
+      removedAt: (data['removed_at'] as Timestamp?)?.toDate().onBusinessClock,
       // Counters are optional in older docs that predate the rate-limit
       // policy; null means "no information" and `canResend` treats null
       // counts as the most permissive value so an unsynced doc never
       // locks the owner out.
       inviteCount14d: (data['invite_count_14d'] as num?)?.toInt(),
-      firstInviteInWindowAt: (data['first_invite_in_window_at'] as Timestamp?)?.toDate(),
+      firstInviteInWindowAt: (data['first_invite_in_window_at'] as Timestamp?)?.toDate().onBusinessClock,
       inviteNumberLifetime: (data['invite_number_lifetime'] as num?)?.toInt(),
     );
   }

@@ -4,6 +4,7 @@ import '../models/driver_stats.dart';
 import '../models/run_listing.dart';
 import '../state/auth_state.dart';
 import '../theme/app_colors.dart';
+import '../util/business_clock.dart';
 import '../widgets/load_sheet_view.dart';
 import '../widgets/surface_card.dart';
 import 'driver_data.dart';
@@ -45,7 +46,7 @@ class _DriverLoadScreenState extends State<DriverLoadScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
+    final now = BusinessClock.now();
     final runs = _runs(now);
     if (runs.isEmpty) {
       return ListView(

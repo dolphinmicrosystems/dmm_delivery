@@ -1,3 +1,4 @@
+import '../util/business_clock.dart';
 import 'route_assignment.dart';
 
 /// One route on one day as the schedule has it - before (or without) a run
@@ -67,7 +68,7 @@ class SchedulePlan {
         if (hasSheet.contains(key(roundKey, day))) continue;
         final active = RouteAssignment.activeAt(
           assignmentsByRoute[roundKey] ?? const [],
-          DateTime(day.year, day.month, day.day, 12),
+          BusinessClock.at(day.year, day.month, day.day, 12),
         );
         if (active == null || active.isUnassignment) continue;
         planned.add(

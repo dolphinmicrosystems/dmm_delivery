@@ -2,15 +2,16 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../../models/driver_invitation.dart';
+import '../../models/driver_presence_status.dart';
 import '../../models/driver_removal.dart';
 import '../../models/route_assignment.dart';
-import '../../models/driver_presence_status.dart';
 import '../../services/driver_access_api.dart';
 import '../../services/driver_inviter.dart';
 import '../../settings/settings_store.dart';
 import '../../state/auth_state.dart';
 import '../../theme/app_colors.dart';
 import '../../util/app_log.dart';
+import '../../util/business_clock.dart';
 import '../../widgets/pill_badge.dart';
 import '../../widgets/primary_button.dart';
 import '../../widgets/section_label.dart';
@@ -238,7 +239,7 @@ class _DriverList extends StatelessWidget {
         // One clock for the whole list, taken once per build: rows computed
         // against slightly different `now`s could disagree about which side
         // of midnight an expiry falls on.
-        final now = DateTime.now();
+        final now = BusinessClock.now();
         final invitations = [
           for (final doc in snapshot.data?.docs ?? const []) DriverInvitation.fromDoc(doc, now: now),
         ]..sort(DriverInvitation.compare);
@@ -442,7 +443,7 @@ class _DriverRowState extends State<_DriverRow> {
           if (widget.presence case final presence?) ...[
             const SizedBox(height: 2),
             Text(
-              presence.label(DateTime.now()),
+              presence.label(BusinessClock.now()),
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
@@ -574,7 +575,7 @@ class _DriverRowState extends State<_DriverRow> {
       driverUid: uid,
       assignments: [for (final doc in assignments.docs) RouteAssignment.fromDoc(doc)],
       routeNames: {for (final doc in circuits.docs) doc.id: doc.data()['round'] as String? ?? 'Route'},
-      now: DateTime.now(),
+      now: BusinessClock.now(),
     );
   }
 

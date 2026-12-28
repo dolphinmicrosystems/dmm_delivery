@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../models/run_time.dart';
 import '../../theme/app_colors.dart';
+import '../../util/business_clock.dart';
 import '../../widgets/pod_photo.dart';
 
 /// A run's delivery photos - the driver's evidence that each stop was
@@ -50,7 +51,7 @@ class RunPhotosScreen extends StatelessWidget {
               itemBuilder: (context, index) {
                 final entry = withPhotos[index];
                 final data = entry.doc.data();
-                final at = (data['delivered_at'] as Timestamp?)?.toDate().toLocal();
+                final at = (data['delivered_at'] as Timestamp?)?.toDate().onBusinessClock;
                 final caption = '${entry.number}. ${data['customer_name'] as String? ?? ''}';
                 return InkWell(
                   onTap: () => Navigator.of(context).push(

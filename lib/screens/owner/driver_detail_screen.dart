@@ -5,8 +5,8 @@ import '../../models/delivery_estimate.dart';
 import '../../models/driver_invitation.dart';
 import '../../models/driver_stats.dart';
 import '../../models/route_assignment.dart';
-import '../../models/vehicle.dart';
 import '../../models/run_time.dart';
+import '../../models/vehicle.dart';
 import '../../services/route_assigner.dart';
 import '../../services/vehicle_service.dart';
 import '../../settings/cards/switch_setting_card.dart';
@@ -14,10 +14,11 @@ import '../../settings/settings_store.dart';
 import '../../state/auth_state.dart';
 import '../../theme/app_colors.dart';
 import '../../util/app_log.dart';
-import '../../widgets/pill_badge.dart';
-import '../../widgets/section_label.dart';
-import '../../widgets/schedule_run_sheet.dart';
+import '../../util/business_clock.dart';
 import '../../widgets/driving_record.dart';
+import '../../widgets/pill_badge.dart';
+import '../../widgets/schedule_run_sheet.dart';
+import '../../widgets/section_label.dart';
 import '../../widgets/surface_card.dart';
 import 'route_map_screen.dart';
 import 'run_detail_screen.dart';
@@ -143,7 +144,8 @@ class _Header extends StatelessWidget {
                     if (accepted != null) ...[
                       const SizedBox(width: 8),
                       Text(
-                        'Joined ${formatShortDate(accepted.toLocal(), thisYear: DateTime.now().year)}',
+                        'Joined '
+                        '${formatShortDate(accepted.onBusinessClock, thisYear: BusinessClock.now().year)}',
                         style: const TextStyle(fontSize: 11.5, color: AppColors.inkMuted),
                       ),
                     ],
@@ -243,7 +245,7 @@ class _Schedule extends StatelessWidget {
       'Remove',
     );
     if (!go || !context.mounted) return;
-    final now = DateTime.now();
+    final now = BusinessClock.now();
     await _write(
       context,
       'remove driver',
@@ -311,7 +313,7 @@ class _Schedule extends StatelessWidget {
                 final all = [for (final doc in assignmentsSnap.data!.docs) RouteAssignment.fromDoc(doc)]
                     .where((a) => names.containsKey(a.roundKey))
                     .toList();
-                final now = DateTime.now();
+                final now = BusinessClock.now();
                 final today = DateTime(now.year, now.month, now.day);
                 final byRoute = RouteAssignment.byRoute(all);
                 final routes = RouteAssignment.routesFor(driverUid, all, now);
@@ -444,7 +446,7 @@ class _Schedule extends StatelessWidget {
 
   static String _day(DateTime date) {
     final weekday = const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][date.weekday - 1];
-    return '$weekday ${formatShortDate(date, thisYear: DateTime.now().year)}';
+    return '$weekday ${formatShortDate(date, thisYear: BusinessClock.now().year)}';
   }
 }
 

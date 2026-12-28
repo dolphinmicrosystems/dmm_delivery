@@ -5,6 +5,7 @@ import '../../models/run_time.dart';
 import '../../models/week_roster.dart';
 import '../../state/auth_state.dart';
 import '../../theme/app_colors.dart';
+import '../../util/business_clock.dart';
 import '../../widgets/pill_badge.dart';
 import '../../widgets/surface_card.dart';
 import 'owner_run_data.dart';
@@ -38,7 +39,7 @@ class _OwnerRosterScreenState extends State<OwnerRosterScreen> {
               authState: widget.authState,
               ownerUid: ownerUid,
               builder: (context, data) {
-                final now = DateTime.now();
+                final now = BusinessClock.now();
                 final roster = WeekRoster.build(
                   routeNames: data.routeNames,
                   assignmentsByRoute: data.assignmentsByRoute,

@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/driver_invitation.dart';
 import '../util/app_log.dart';
+import '../util/business_clock.dart';
 
 /// Every write the Owner app makes to `driver_invitations`, in one place.
 ///
@@ -58,7 +59,7 @@ class DriverInviter {
       // Client-computed rather than a server timestamp: the rules compare it
       // against request.time, and a sentinel has no value to compare. A day
       // of headroom absorbs any plausible clock skew.
-      'expires_at': Timestamp.fromDate(DateTime.now().add(Duration(days: ttlDays))),
+      'expires_at': Timestamp.fromDate(BusinessClock.now().add(Duration(days: ttlDays))),
       'accepted_at': null,
       // Always written, even for a driver. An absent role reads as rider
       // everywhere, so omitting it would work - but a roster where some rows

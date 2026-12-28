@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../util/business_clock.dart';
 import 'route_assignment.dart';
 
 /// Why a route can't be deleted right now, or null when it can.
@@ -50,7 +51,7 @@ class RouteLock {
   }
 
   static DateTime? _time(Object? raw) => switch (raw) {
-    final Timestamp t => t.toDate(),
+    final Timestamp t => t.toDate().onBusinessClock,
     final DateTime d => d,
     _ => null,
   };

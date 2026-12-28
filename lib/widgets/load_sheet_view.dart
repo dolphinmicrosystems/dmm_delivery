@@ -8,6 +8,7 @@ import '../services/load_writer.dart';
 import '../state/auth_state.dart';
 import '../theme/app_colors.dart';
 import '../util/app_log.dart';
+import '../util/business_clock.dart';
 import 'pill_badge.dart';
 import 'section_label.dart';
 import 'surface_card.dart';
@@ -446,7 +447,7 @@ class _ChangeRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final short = change.kind == LoadChangeKind.short;
-    final at = change.at?.toLocal();
+    final at = change.at?.onBusinessClock;
     final (icon, tint) = short
         ? (Icons.report_problem_rounded, AppColors.danger)
         : change.delta > 0

@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../models/run_listing.dart';
 import '../state/auth_state.dart';
+import '../util/business_clock.dart';
 import 'driver_route_screen.dart';
 import 'driver_run_screen.dart';
-import 'driving/driving_screen.dart';
 import 'driver_schedule.dart';
+import 'driving/driving_screen.dart';
 
 /// Opens what a driver's card stands for: the day's run when its run sheet
 /// exists (DriverRunScreen), else the route as planned (DriverRouteScreen).
@@ -18,7 +19,7 @@ void openDriverCard(
   bool canStartToday = false,
 }) {
   final run = card.run;
-  final past = run != null && run.phase(DateTime.now()) == RunPhase.past;
+  final past = run != null && run.phase(BusinessClock.now()) == RunPhase.past;
   Navigator.of(context).push(
     MaterialPageRoute(
       builder: (_) => run != null

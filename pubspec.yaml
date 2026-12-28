@@ -63,6 +63,10 @@ dependencies:
   in_app_update: ^5.0.0
   flutter_foreground_task: ^11.0.3
   shared_preferences: ^2.5.3
+  # Direct (was already present transitively via flutter_local_notifications): the
+  # world's time zone rules, so days and times follow the business's zone from
+  # Settings rather than the phone's - see lib/util/business_clock.dart.
+  timezone: ^0.11.1
 
 dev_dependencies:
   flutter_test:

@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../util/business_clock.dart';
 import 'driver_stats.dart';
 import 'run_time.dart';
 
@@ -22,7 +23,7 @@ class DriverPresenceStatus {
     final at = data['changed_at'];
     return DriverPresenceStatus(
       online: data['online'] == true,
-      changedAt: at is Timestamp ? at.toDate() : (at is DateTime ? at : null),
+      changedAt: at is Timestamp ? at.toDate().onBusinessClock : (at is DateTime ? at : null),
     );
   }
 
@@ -30,7 +31,7 @@ class DriverPresenceStatus {
   /// "Last seen Mon 12 Oct", or "Hasn't opened the app yet".
   String label(DateTime now) {
     if (online) return 'Online now';
-    final at = changedAt?.toLocal();
+    final at = changedAt?.onBusinessClock;
     if (at == null) return "Hasn't opened the app yet";
     return switch (relativeDayLabel(at, now)) {
       'Today' => 'Last seen ${formatClock(at.hour, at.minute)}',

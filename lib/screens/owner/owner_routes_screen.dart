@@ -12,11 +12,12 @@ import '../../services/route_renamer.dart';
 import '../../state/auth_state.dart';
 import '../../theme/app_colors.dart';
 import '../../util/app_log.dart';
+import '../../util/business_clock.dart';
 import '../../widgets/primary_button.dart';
+import '../../widgets/schedule_run_sheet.dart';
 import '../../widgets/section_label.dart';
 import '../../widgets/surface_card.dart';
 import 'route_map_screen.dart';
-import '../../widgets/schedule_run_sheet.dart';
 import 'upload_run_sheet_screen.dart';
 
 /// FR3 (DMM-08-10) lite: one card per circuit ("latest state per route" -
@@ -195,8 +196,8 @@ class _CircuitCardState extends State<_CircuitCard> {
   }
 
   void _scheduleMidnight() {
-    final now = DateTime.now();
-    final next = DateTime(now.year, now.month, now.day + 1, 0, 0, 5);
+    final now = BusinessClock.now();
+    final next = BusinessClock.at(now.year, now.month, now.day + 1, 0, 0, 5);
     _midnight = Timer(next.difference(now), () {
       if (!mounted) return;
       setState(() {});
@@ -253,7 +254,7 @@ class _CircuitCardState extends State<_CircuitCard> {
       authState: widget.authState,
       roundKey: widget.roundKey,
       routeName: (widget.data['round'] as String?) ?? 'this route',
-      current: RouteAssignment.activeAt(widget.assignments, DateTime.now()),
+      current: RouteAssignment.activeAt(widget.assignments, BusinessClock.now()),
     );
 
     if (choice == null || !mounted) {
@@ -275,7 +276,7 @@ class _CircuitCardState extends State<_CircuitCard> {
   Future<void> _confirmDelete(BuildContext context, String round) async {
     // Not while a driver has it or is driving it - firestore.rules refuses
     // that too; this says why, and offers the way out.
-    final lock = RouteLock.of(widget.data, widget.assignments, DateTime.now());
+    final lock = RouteLock.of(widget.data, widget.assignments, BusinessClock.now());
     if (lock != null) {
       AppLog.owner('delete route refused', {'roundKey': widget.roundKey, 'why': lock.title});
       final reassign = await showDialog<bool>(
@@ -346,7 +347,7 @@ class _CircuitCardState extends State<_CircuitCard> {
     // Resolved per build against the clock, because an assignment dated for
     // next Monday becomes the answer on Monday without anything being
     // rewritten - see RouteAssignment.activeAt.
-    final schedule = RouteCardSchedule.of(widget.assignments.toList(), DateTime.now());
+    final schedule = RouteCardSchedule.of(widget.assignments.toList(), BusinessClock.now());
     final assigned = schedule.assigned;
 
     return InkWell(
