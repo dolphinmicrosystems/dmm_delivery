@@ -30,17 +30,20 @@ class OwnerRunData {
   /// The vehicle each driver is assigned (one per driver, VehicleService).
   final Map<String, Vehicle> vehiclesByDriver;
 
+  /// The schedule in force on the run's own day, from its route's
+  /// [assignments]: who, and from when to when.
+  static RouteAssignment? scheduleFor(RunListing run, Iterable<RouteAssignment> assignments) {
+    final day = run.date ?? BusinessClock.now();
+    return RouteAssignment.activeAt(assignments, BusinessClock.at(day.year, day.month, day.day, 12));
+  }
+
   /// Who drives [run], in what, and from what time. The driver stamped on the
   /// run at confirm wins; otherwise it is whoever the route's schedule names
   /// for that day - which is also where the times always come from.
   ({String? driver, String? driverUid, Vehicle? vehicle, String? startTime, String? endTime}) crewFor(
     RunListing run,
   ) {
-    final day = run.date ?? BusinessClock.now();
-    final scheduled = RouteAssignment.activeAt(
-      assignmentsByRoute[run.roundKey] ?? const [],
-      BusinessClock.at(day.year, day.month, day.day, 12),
-    );
+    final scheduled = scheduleFor(run, assignmentsByRoute[run.roundKey] ?? const []);
     final uid = run.riderId ?? scheduled?.driverUid;
     return (
       driver: uid == null ? null : (driverNames[uid] ?? scheduled?.driverName),

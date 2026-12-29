@@ -239,7 +239,7 @@ Runs, progress, schedules and liveness:
 
   Home Live now includes ongoing and overdue-not-started runs, problems first,
   driver/vehicle/progress/next stop and expected-back details. It is hidden if
-  empty. run_live coordinates exist but are not drawn as an owner live van.
+  empty. The run screen draws the van from run_live's coordinates.
 
   Scheduling is implemented through showScheduleRunSheet from Routes or Driver
   detail. Choose a date, start/finish, recurring-from-date or one_day cover.
@@ -428,10 +428,12 @@ Driving, photos and lifecycle:
   PopScope asks Stay/Leave/End for a run underway, based on latest run state.
   Leave writes driver_left_at, returning writes driver_resumed_at; backend
   notify-run handles owner notifications. Not-started/finished runs just close.
-  RunHeartbeat writes run_live every minute while a started screen is active:
-  owner_uid/rider_id, server last_seen_at, optional fix/accuracy/heading/speed.
+  RunHeartbeat writes run_live every 15 s while a started screen is active:
+  owner_uid/rider_id, server last_seen_at, optional fix/accuracy/heading/speed,
+  and next_name/next_meters/leg_progress (0-1), from which the backend's
+  notify-live moves the truck in the owner's live notification.
   Closing app, lost signal or flat battery leads to silence, not proof of offline
-  shift presence. Heartbeat location is not the owner's rendered live van.
+  shift presence. Heartbeat location is the van on the owner's run screen.
 
 Notifications, crash reports and platform contracts:
 

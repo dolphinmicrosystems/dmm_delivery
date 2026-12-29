@@ -142,7 +142,7 @@ RouteMapScreen         → circuits/{roundKey} → delivery_run/{latest} (stream
                          on the review screen (inserted at the answered position). It stays on the route
                          on later uploads until removed. NewStop's limits mirror firestore.rules (tested)
                          Every edit also writes `last_change` on the run (RouteEditor.runFields, tested):
-                         the backend then tells every driver on the route "Stop removed: Otago Glass" /
+                         the backend then tells every driver on the route "Stop removed: Harbour Glass" /
                          "Stop back on" / "Stop added" (nobody assigned, nobody told)
 OwnerRoutesScreen      → circuits/{roundKey}, most recently updated first → RouteMapScreen;
                          long-press a card to rename (round/round_source) or delete
@@ -262,9 +262,10 @@ are deleted.
   preset to "this day only" (the sheet now takes `date` and `oneDay`). This replaces the disabled
   "Delivery roster - Scheduling not built yet" card.
 - **The heartbeat** (`lib/driver/driving/run_heartbeat.dart`): while a started run's driving screen is
-  open, it writes `run_live/{runId}` once a minute (server time, plus the van's position). Closing the
-  app, a flat battery and no signal all show as silence. The van position isn't drawn on the owner's map
-  yet; the data is there for it.
+  open, it writes `run_live/{runId}` every 15 s (server time, the van's position, and `next_name` /
+  `next_meters` / `leg_progress`: the stop it is really heading to and how much of the way is done, `LegProgress`).
+  Closing the app, a flat battery and no signal all show as silence. If the rules refuse the last three (a
+  backend older than the app), it beats without them.
 
 **Map data is data, never an image.** The client owns the viewport and renders tiles, overlays and
 markers itself via `flutter_map`; every map draws `BasemapLayer` (see Basemaps below).
@@ -520,12 +521,29 @@ markers itself via `flutter_map`; every map draws `BasemapLayer` (see Basemaps b
         through it. Uninstalling or Android clearing the cache just means downloading again.
       - **The owner** sees them on the run: "Delivery photos (n)" opens `RunPhotosScreen` (a grid in route
         order; tap to zoom). The header also shows started / finished / total time.
-    - **Driving away without a tap** (`_checkLeftStop`): a stop the van stood at (`DrivingLogic.hasStoppedAt`:
-      in the arrive radius at under 1.5 m/s, or Arrived tapped) and then left by 150 m + accuracy (`hasLeft`)
-      asks "Delivered to …?" once, with a 10 s countdown (`_LeftStopDialog`). Yes / Yes with a photo / No.
-      Unanswered, it is marked delivered with `rider_note` = `DrivingLogic.autoConfirmNote` (the owner's run
-      screen shows "· auto" beside the time). Saved from where the van stood, never where it is now, since
-      the position teaches the drop point. "No" moves on to the next stop; the stop stays undelivered.
+    - **Driving away without a tap** (`StopWatcher`, tested in `test/stop_watcher_test.dart`): the phone may stay in the
+      van, so the van's position alone decides. When it leaves a parking spot (150 m + accuracy, `hasLeft`, or it is
+      already standing at the next one), the undelivered stop it stood at **and any near that stop's door**
+      (`nearbyMeters`) are taken as delivered.
+      - **How near is a setting** (`AutoDeliver`, `AutoDeliverCard`, both tested): only that stop, 25, 50, 100 or 200 m, or a
+        custom 0-500. The owner's is the default for the business (`business_profile.auto_deliver_meters`, 100 until
+        set); a driver's own (`user_settings.auto_deliver_meters`) wins for the runs they drive, and "Same as the
+        business" deletes it. The bounds mirror firestore.rules.
+      - **Any stop counts, however brief** (`briefStop`, 5 s, only to rule out driving past; the owner's decision): at the
+        stop being driven to, or within 35 m of any other. The price is that a red light outside a customer counts too.
+      - **Time never adds customers.** Staying longer changes nothing. A parking spot is for one door (`_door`),
+        fixed once the van has stood long enough or the driver tapped it, so the time spent there after marking it
+        doesn't count for the next customer. Timed between two fixes, since a parked phone sends none.
+      - **One question per parking spot** (`_Question`), never blocking the driving: the voice asks (queued, so it
+        can't cut off a turn), and `LeftStopCard` sits above the panel: Yes / No, or for several "Yes, all" / "Not
+        all", which lists them to untick. The directions move on to the next stop at once.
+      - **No answer in 15 s** (30 s with the list open) marks them delivered with `rider_note` =
+        `DrivingLogic.autoConfirmNote` (the owner's run screen shows "· auto"). The timer is the screen's, not the
+        card's, so it runs behind another app too. Ending or leaving the run settles open questions the same way.
+        "No" keeps the stop on the run.
+      - **Written together** (`DeliveryWriter.deliveredTogether`, one batch, one timestamp) and not waited for, so it
+        works without signal. Only the door the van stood at gets a position: positions teach drop points.
+      - **"Photo at every stop"** (the owner's setting) turns the countdown off: each stop waits for its photo or a No.
     - **Voice** (`VoiceGuide`, `flutter_tts`, the phone's own engine): the start line, "Next: … 600 metres
       north-east" once per stop, "Approaching …" within 150 m, then on arrival (the arrive radius) "You have
       arrived at … Deliver 2 Trim 2L … <the owner's note>" (`arriveLine`, urgent). The text
@@ -701,12 +719,16 @@ markers itself via `flutter_map`; every map draws `BasemapLayer` (see Basemaps b
   - **Live tracking a driver** (owner's choice per driver, `user_settings.live_track_drivers`, the switch on the
     driver's page; "X started ..." goes to every owner regardless):
     - the live notification below, with a truck (`truck_large` beside it; pulled open, `LiveRunArt` draws the
-      truck part-way along a track with the `image` package, since the background isolate has no widgets);
-    - "Ana delivered: Otago Glass" per stop (channel `deliveries`, one per run - the push's tag), saying photo
+      truck part-way along a track with the `image` package, since the background isolate has no widgets).
+      The truck and the bar go by the push's `track` (0-1000): the stops *marked* delivered, in any order, plus
+      the way driven to the next. The backend's notify-live sends it about once a minute from the heartbeat;
+    - "Ana delivered: Harbour Glass" per stop (channel `deliveries`, one per run - the push's tag), saying photo
       / no photo / marked automatically;
     - **a tap opens the run's live map** (`NotificationRouter`: local payloads, `onMessageOpenedApp`, and
       cold starts, held until someone is signed in; `MaterialApp.navigatorKey`). Owners only.
-    - **The live map is `RunDetailScreen`:** the van from `run_live` (`RoutePreviewMap.van`; the heartbeat is
+    - **The live map is `RunDetailScreen`:** `RunProgressStrip` (delivered, time taken, expected finish); the
+      schedule's times looked up when the opener has none (a tapped notification), or a late run would read
+      "On time"; the van from `run_live` (`RoutePreviewMap.van`; the heartbeat is
       now every 15 s), delivered stops ticked, and a delivered stop opens when/how/photo (`showStopDetails`
       with `deliveryNote`), with "Edit instructions" a tap further.
     - **Runs → Live tab** lists every run on the road (`_LiveList`, the same `LiveRunCard`s as Home).

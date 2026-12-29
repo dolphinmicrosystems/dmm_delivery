@@ -43,6 +43,11 @@ class BusinessProfileStore {
     return _save({'require_photo': on});
   }
 
+  Future<void> setAutoDeliverMeters(int meters) {
+    AppLog.owner('auto deliver distance', {'meters': meters});
+    return _save({'auto_deliver_meters': meters});
+  }
+
   /// Shrinks a picked image and saves it as the logo. Throws [LogoException]
   /// with a sentence fit to show when the file can't be used.
   Future<void> setLogo(Uint8List picked) async {

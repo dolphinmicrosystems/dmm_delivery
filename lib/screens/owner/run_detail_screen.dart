@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 import '../../models/delivery_estimate.dart';
 import '../../models/driver_stats.dart';
 import '../../models/road_legs.dart';
+import '../../models/route_assignment.dart';
 import '../../models/run_listing.dart';
 import '../../models/run_stop.dart';
 import '../../models/run_summary.dart';
@@ -14,9 +15,11 @@ import '../../services/depot_locator.dart';
 import '../../services/run_sheet_pdf.dart';
 import '../../state/auth_state.dart';
 import '../../theme/app_colors.dart';
+import '../../util/app_log.dart';
 import '../../util/business_clock.dart';
 import '../../widgets/map_with_sheet.dart';
 import '../../widgets/route_preview_map.dart';
+import '../../widgets/run_progress_strip.dart';
 import '../../widgets/run_summary_card.dart';
 import '../../widgets/run_timing_pill.dart';
 import '../../widgets/run_track_watcher.dart';
@@ -33,11 +36,8 @@ import 'run_photos_screen.dart';
 /// Everything streams, so a run being driven updates as the driver marks
 /// stops delivered - the stops' own statuses for the list and the pins, and
 /// the progress the backend writes onto the run (domain/run_progress.py) for
-/// the header.
-///
-/// There is no live van position yet: nothing reports the driver's GPS until
-/// the driver app does. The header says so rather than drawing a guess - the
-/// old board drew a randomised one.
+/// the header - and the van is on the map where its driving screen last
+/// reported being (run_live, every 15 seconds).
 class RunDetailScreen extends StatefulWidget {
   const RunDetailScreen({
     super.key,
@@ -53,6 +53,10 @@ class RunDetailScreen extends StatefulWidget {
   final String runId;
   final String routeName;
   final String? driver;
+
+  /// The schedule's times for the run's day. Left out by whoever doesn't have
+  /// them (a tapped notification): the screen then looks them up, since
+  /// without them a late run would read "On time".
   final String? startTime;
   final String? endTime;
 
@@ -76,6 +80,30 @@ class _RunDetailScreenState extends State<RunDetailScreen> with RunTrackWatcher 
     setState(() => _highlight = StopHighlight.after(_highlight, docs[index].id));
     _openStop(docs[index], index + 1);
   }
+
+  late String? _startTime = widget.startTime;
+  late String? _endTime = widget.endTime;
+  bool _timesAsked = false;
+
+  Future<void> _findTimes(RunListing run) async {
+    if (_timesAsked || widget.startTime != null || widget.endTime != null || run.roundKey.isEmpty) return;
+    _timesAsked = true;
+    try {
+      final rows = await widget.authState.routeAssignments().first;
+      final schedule = OwnerRunData.scheduleFor(run, [
+        for (final doc in rows.docs)
+          if (RouteAssignment.fromDoc(doc) case final row when row.roundKey == run.roundKey) row,
+      ]);
+      if (!mounted || schedule?.startTime == null) return;
+      setState(() {
+        _startTime = schedule!.startTime;
+        _endTime = schedule.endTime;
+      });
+    } catch (error, stack) {
+      AppLog.owner.error('schedule for the run failed', error, stack);
+    }
+  }
+
   Future<LatLng?>? _depotFuture;
   String? _depotAddress;
 
@@ -142,6 +170,7 @@ class _RunDetailScreenState extends State<RunDetailScreen> with RunTrackWatcher 
               // summary once it is done.
               final done = listing.finished != null;
               if (listing.started != null) watchTrack(widget.runId);
+              if (run != null) _findTimes(listing);
 
               return FutureBuilder<LatLng?>(
                 future: _depot(run),
@@ -152,8 +181,8 @@ class _RunDetailScreenState extends State<RunDetailScreen> with RunTrackWatcher 
                               ownerUid: widget.authState.ownerUid ?? '',
                               listing: listing,
                               driver: widget.driver,
-                              startTime: widget.startTime,
-                              endTime: widget.endTime,
+                              startTime: _startTime,
+                              endTime: _endTime,
                               photoCount: docs.where((doc) => doc.data()['pod_photo_url'] is String).length,
                               onPhotos: () => Navigator.of(context).push(
                                 MaterialPageRoute(
@@ -366,9 +395,9 @@ class _Header extends StatelessWidget {
       ].join(' · '),
       switch (status) {
         RunStatus.done => 'All ${listing.stopCount} delivered${took == null ? '' : ' in ${DeliveryEstimate.format(took)}'}',
+        // How many, how long and when it ends: RunProgressStrip, below.
         RunStatus.onTheRoad =>
-          '${listing.deliveredCount} of ${listing.stopCount} delivered'
-              '${lastDrop == null ? '' : ' · last drop ${formatClock(lastDrop.hour, lastDrop.minute)}'}',
+          lastDrop == null ? 'Nothing delivered yet' : 'Last drop ${formatClock(lastDrop.hour, lastDrop.minute)}',
         RunStatus.unfinished => '${listing.deliveredCount} of ${listing.stopCount} delivered - not finished',
         RunStatus.notRun => 'Nothing was marked delivered on this run',
         RunStatus.notStarted =>
@@ -417,6 +446,15 @@ class _Header extends StatelessWidget {
               ),
             ],
           ),
+          if (status == RunStatus.onTheRoad)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: RunProgressStrip(
+                run: listing,
+                timing: RunTiming.of(run: listing, startTime: startTime, endTime: endTime, lastSeen: now, now: now),
+                now: now,
+              ),
+            ),
           const SizedBox(height: 4),
           for (final line in lines)
             Padding(
@@ -453,14 +491,6 @@ class _Header extends StatelessWidget {
                   label: Text('Delivery photos ($photoCount)'),
                 ),
             ],
-          ),
-          const SizedBox(height: 8),
-          // Said plainly rather than drawn: the old board placed a made-up
-          // van on a made-up route.
-          const Text(
-            'Progress updates as the driver marks stops delivered. The van\'s live position will show '
-            'here once the driver app reports it.',
-            style: TextStyle(fontSize: 11.5, color: AppColors.inkMuted, height: 1.4),
           ),
           const Divider(height: 24, color: AppColors.hairline),
         ],

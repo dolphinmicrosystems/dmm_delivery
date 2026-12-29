@@ -6,6 +6,7 @@ import 'package:geolocator/geolocator.dart';
 
 import '../../config/local_backend.dart';
 import '../../util/app_log.dart';
+import 'stop_watcher.dart';
 
 /// Every write the driving screen makes, in the exact shapes firestore.rules
 /// accepts from the assigned driver - one place, as RouteAssigner is for
@@ -98,16 +99,33 @@ class DeliveryWriter {
       'located': position != null,
       'auto': note != null,
     });
-    await _stop(stopId).update({
-      'status': 'delivered',
-      'delivered_at': FieldValue.serverTimestamp(),
-      'pod_photo_url': ?photoUrl,
-      'rider_note': ?note,
-      if (position != null) ...{
-        'delivered_lat': position.latitude,
-        'delivered_lng': position.longitude,
-        'delivered_accuracy_m': position.accuracy,
-      },
-    });
+    await _stop(stopId).update(_delivered(position: position, photoUrl: photoUrl, note: note));
   }
+
+  /// Marks the stops of one parking spot delivered in one write, so they all
+  /// carry the same moment. Written one by one they would be milliseconds
+  /// apart, and the backend would learn that as the drive between them.
+  Future<void> deliveredTogether(List<LeftStop> stops, {String? note}) {
+    AppLog.auth('driving: delivered together', {
+      'stopIds': [for (final stop in stops) stop.id].join(','),
+      'auto': note != null,
+    });
+    final batch = FirebaseFirestore.instance.batch();
+    for (final (:id, :stood) in stops) {
+      batch.update(_stop(id), _delivered(position: stood, note: note));
+    }
+    return batch.commit();
+  }
+
+  static Map<String, Object> _delivered({Position? position, String? photoUrl, String? note}) => {
+    'status': 'delivered',
+    'delivered_at': FieldValue.serverTimestamp(),
+    'pod_photo_url': ?photoUrl,
+    'rider_note': ?note,
+    if (position != null) ...{
+      'delivered_lat': position.latitude,
+      'delivered_lng': position.longitude,
+      'delivered_accuracy_m': position.accuracy,
+    },
+  };
 }
