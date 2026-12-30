@@ -13,6 +13,7 @@ void main() {
       expect(profile.country, 'NZ');
       expect(profile.timezone, 'Pacific/Auckland');
       expect(profile.requirePhoto, isFalse);
+      expect(profile.autoDeliverMeters, isNull);
       expect(profile.hasBranding, isFalse);
     });
 
@@ -24,12 +25,14 @@ void main() {
         'country': 'AU',
         'timezone': 'Australia/Perth',
         'require_photo': true,
+        'auto_deliver_meters': 50,
       });
       expect(profile.name, 'Dunedin Milk');
       expect(profile.logo, logo);
       expect(profile.country, 'AU');
       expect(profile.timezone, 'Australia/Perth');
       expect(profile.requirePhoto, isTrue);
+      expect(profile.autoDeliverMeters, 50);
       expect(profile.hasBranding, isTrue);
     });
 

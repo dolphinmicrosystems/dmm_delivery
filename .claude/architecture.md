@@ -248,7 +248,8 @@ Firebase/data responsibilities and integration boundaries:
     driver_stats: read-only backend summary on Driver detail.
     driver_presence/{uid}: explicit online state and server changed_at.
     run_live/{runId}: separate heartbeat document with server last_seen_at and
-      optional coordinates; avoids waking run triggers every minute.
+      optional coordinates and the way to the next stop; avoids waking run
+      triggers on every beat. Its own trigger is notify-live.
     app_settings/{ownerUid}: default_stop_seconds and invitation_ttl_days.
     user_settings/{uid}: driver_presence_alerts, late_start_alerts,
       run_reminders, reminder_lead_minutes, voice_prompts.

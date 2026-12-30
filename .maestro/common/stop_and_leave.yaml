@@ -1,0 +1,30 @@
+# The van parks at CUSTOMER for about 12 seconds, then drives 500 m on. Use it like a function:
+#
+#   - runFlow:
+#       file: ../common/stop_and_leave.yaml
+#       env:
+#         CUSTOMER: Princes Street Offices
+appId: com.delivery.dmm_delivery
+---
+- runScript:
+    file: find_customer.js
+    env:
+      CUSTOMER: ${CUSTOMER}
+      STREET: ${STREET}
+- setLocation:
+    latitude: ${output.van.at}
+    longitude: ${output.van.lng}
+- extendedWaitUntil:   # just waits: Maestro has no "wait 9 seconds"
+    visible: "THIS NEVER SHOWS"
+    timeout: 9000
+    optional: true
+- setLocation:   # 5 m on, as a parked phone's GPS wobbles
+    latitude: ${output.van.wobble}
+    longitude: ${output.van.lng}
+- extendedWaitUntil:
+    visible: "THIS NEVER SHOWS"
+    timeout: 3000
+    optional: true
+- setLocation:
+    latitude: ${output.van.away}
+    longitude: ${output.van.lng}

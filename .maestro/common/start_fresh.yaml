@@ -1,0 +1,20 @@
+# Opens the app as if just installed, signs in as the demo driver and starts today's run.
+# Every scenario begins with this, so none depends on what an earlier one left behind.
+appId: com.delivery.dmm_delivery
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: allow
+- setLocation:   # 600 m before the first customer
+    latitude: "-45.885396"
+    longitude: "170.500000"
+- runFlow: sign_in_driver.yaml
+- runFlow: start_today_run.yaml
+- extendedWaitUntil:
+    visible: "Stop details"
+    timeout: 30000
+- tapOn: "Stop details"   # opens the panel that says "0 delivered"
+- extendedWaitUntil:
+    visible: "(?s).*0 delivered.*"
+    timeout: 10000

@@ -12,6 +12,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import '../../models/auto_deliver.dart';
 import '../../models/business_profile.dart';
 import '../../models/delivery_estimate.dart';
 import '../../models/road_legs.dart';
@@ -37,10 +38,13 @@ import '../driver_run_screen.dart';
 import 'background_navigation.dart';
 import 'delivery_writer.dart';
 import 'driving_logic.dart';
+import 'left_stop_card.dart';
+import 'leg_progress.dart';
 import 'nav_notice.dart';
 import 'photo_stamp.dart';
 import 'routes_client.dart';
 import 'run_heartbeat.dart';
+import 'stop_watcher.dart';
 import 'turn_by_turn.dart';
 import 'van_motion.dart';
 import 'voice_guide.dart';
@@ -94,6 +98,8 @@ class _Stop {
   final bool located;
 
   bool get delivered => data['status'] == 'delivered';
+
+  String get name => stop.customerName.trim().isEmpty ? stop.address : stop.customerName;
 }
 
 class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProviderStateMixin {
@@ -127,6 +133,15 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
   /// be stuck at a door with no way to deliver.
   StreamSubscription<BusinessProfile>? _profileSub;
   bool _requirePhotoSetting = false;
+
+  /// How far around a stop others are marked with it: the driver's own
+  /// distance if they chose one, else the owner's.
+  StreamSubscription<int?>? _distanceSetting;
+  int? _ownDistance;
+  int? _businessDistance;
+  void _setDistance() =>
+      _watcher.nearbyMeters = AutoDeliver.resolve(driver: _ownDistance, business: _businessDistance);
+
   bool get _requirePhoto => _requirePhotoSetting && DeliveryWriter.photosAvailable;
   Position? _position;
   bool _follow = true;
@@ -145,13 +160,20 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
   set _announcedArrive(String? id) =>
       id == null ? _saidArrive.remove(widget.runId) : _saidArrive[widget.runId] = id;
 
-  /// Where the van stood at each stop it stopped at (DrivingLogic.hasStoppedAt)
-  /// and hasn't delivered: driving away from one asks "Delivered to ...?".
-  final _stoppedAt = <String, Position>{};
+  /// Notices the stop the van stood at, and those close around it, left
+  /// without them being marked.
+  final _watcher = StopWatcher();
 
-  /// Stops already asked about, so each is asked once.
-  final _askedLeft = <String>{};
-  bool _askingLeft = false;
+  /// Those stops, one entry per parking spot, waiting for "Delivered to
+  /// ...?" to be answered, first to last; the first is the one on screen. Kept here rather than in the card,
+  /// so an unanswered one is still marked when the app is behind another.
+  final _unanswered = <_Question>[];
+  Timer? _answerTimer;
+
+  final _leg = LegProgress();
+
+  /// The stop the last heartbeat out of turn was sent for.
+  String? _beatFor;
   String? get _announcedNext => _saidNext[widget.runId];
   set _announcedNext(String? id) =>
       id == null ? _saidNext.remove(widget.runId) : _saidNext[widget.runId] = id;
@@ -261,6 +283,10 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
   /// (DrivingLogic.nextAfterDelivery). Null: the planned order.
   String? _targetId;
 
+  /// Whether the driver chose [_targetId] themselves ("Go here next"), which
+  /// a stop marked late, behind them, must not change.
+  bool _targetPicked = false;
+
   /// Whether a run reopened part-way has had its next stop worked out from
   /// what was delivered last (once, when the first position arrives).
   bool _targetResolved = false;
@@ -303,6 +329,7 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
     AppLog.auth('driving: target chosen', {'stopId': stop.id});
     setState(() {
       _targetId = stop.id;
+      _targetPicked = true;
       _targetResolved = true;
       _panelOpen = false;
       _follow = true;
@@ -351,11 +378,17 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
     if (widget.authState.ownerUid case final ownerUid?) {
       _profileSub = BusinessProfileStore(ownerUid).watch().listen(
         (profile) {
+          _businessDistance = profile.autoDeliverMeters;
+          _setDistance();
           if (mounted) setState(() => _requirePhotoSetting = profile.requirePhoto);
         },
         onError: (Object error) => AppLog.auth('business profile unavailable', {'error': '$error'}),
       );
     }
+    _distanceSetting = SettingsStore(widget.authState).autoDeliverMeters().listen((meters) {
+      _ownDistance = meters;
+      _setDistance();
+    }, onError: (Object error) => AppLog.auth('distance setting unavailable', {'error': '$error'}));
     _voiceSetting = SettingsStore(widget.authState).voicePrompts().listen((on) {
       if (mounted) setState(() => _voice.muted = !on);
     });
@@ -365,18 +398,24 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
       setState(() => _orientation = MapOrientation.parse(prefs.getString(_orientationKey)));
       _placeCamera();
     });
-    _heartbeat.start(position: () => _position, active: () => _started && !_finished);
+    _heartbeat.start(
+      position: () => _position,
+      active: () => _started && !_finished,
+      heading: _vanHeading,
+    );
   }
 
   @override
   void dispose() {
     _chromeTimer?.cancel();
     _recentreTimer?.cancel();
+    _answerTimer?.cancel();
     _positionSub?.cancel();
     _heartbeat.stop();
     if (_backgroundOn) BackgroundNavigation.stop();
     _voiceSetting?.cancel();
     _profileSub?.cancel();
+    _distanceSetting?.cancel();
     _voice.stop();
     WakelockPlus.disable();
     _glide.dispose();
@@ -437,8 +476,9 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
     _speakIfDue();
     _guide(position); // first: it updates the progress the van is drawn on
     _moveVan(position);
-    _checkLeftStop(position);
+    _checkLeftStops(position);
     _syncBackground();
+    _beatIfNewStop();
   }
 
   /// The navigation notification, kept to the moment: the next turn while
@@ -485,67 +525,187 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
     BackgroundNavigation.show(notice);
   }
 
-  /// Stopped at the current stop and then driven away without a tap: ask,
-  /// and answer "delivered" after a few seconds if the driver doesn't - on a
-  /// long run, tapping at every door is the first thing to be forgotten.
-  ///
-  /// Only for a stop the van actually stood at (or "Arrived" was tapped
-  /// for): driving past one is not a delivery.
-  void _checkLeftStop(Position position) {
+  /// The stop the van is heading to and how far along the way it is, for the
+  /// owner's notification: by road while there is a route, else the straight
+  /// line with the usual allowance for streets.
+  VanHeading? _vanHeading() {
     final stop = _current;
-    if (!_started || _finished || stop == null || !stop.located) return;
-    final meters = _metersTo(stop);
-    if (meters == null) return;
-    if (DrivingLogic.hasStoppedAt(meters, accuracy: position.accuracy, speed: position.speed)) {
-      _stoppedAt[stop.id] = position;
-      return;
-    }
-    final wasThere = _stoppedAt.containsKey(stop.id) || _arrived.contains(stop.id);
-    if (!wasThere || _askingLeft || _busy || _askedLeft.contains(stop.id)) return;
-    if (!DrivingLogic.hasLeft(meters, accuracy: position.accuracy)) return;
-    _askedLeft.add(stop.id);
-    _askLeft(stop);
+    if (stop == null) return null;
+    final name = stop.name;
+    final nav = _guidance && _navFor == stop.id ? _nav : null, progress = _progress;
+    final straight = _metersTo(stop);
+    // At the door the route has nothing more to say; the pin does.
+    final near = straight != null && DrivingLogic.isNear(straight, accuracy: _position?.accuracy);
+    final meters = nav != null && progress != null && !near
+        ? TurnByTurn.remainingMeters(nav, progress)
+        : (straight == null ? null : straight * (near ? 1 : DeliveryEstimate.roadFactor));
+    return (name: name, meters: meters, progress: meters == null ? 0 : _leg.update(stop.id, meters));
   }
 
-  Future<void> _askLeft(_Stop stop) async {
-    _askingLeft = true;
-    AppLog.auth('driving: left a stop untapped', {'stopId': stop.id});
-    _voice.say(DrivingLogic.leftLine(stop.stop), urgent: true);
-    final answer = await showDialog<_LeftAnswer>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _LeftStopDialog(
-        name: stop.stop.customerName.isEmpty ? stop.stop.address : stop.stop.customerName,
-        items: stop.stop.itemsSummary,
-        photos: DeliveryWriter.photosAvailable,
-        requirePhoto: _requirePhoto,
-      ),
+  /// Tells the owner's notification at once when the van sets off for a
+  /// different stop, rather than at the next heartbeat.
+  void _beatIfNewStop() {
+    final id = _current?.id;
+    if (!_started || _finished || id == null || id == _beatFor) return;
+    _beatFor = id;
+    _heartbeat.now();
+  }
+
+  /// The stop the van stood at, and those within a short walk of it, once
+  /// it has left without them being marked: asked about in one go, and marked
+  /// delivered if nobody answers. A driver walks a street with the phone left
+  /// in the van; it shouldn't have to be picked up at every door.
+  void _checkLeftStops(Position position) {
+    if (!_started || _finished) return;
+    final asking = _asking;
+    final left = _watcher.onPosition(
+      position,
+      stops: {
+        for (final stop in _stops)
+          if (stop.located && !stop.delivered && !asking.contains(stop.id)) stop.id: stop.stop.location,
+      },
+      currentId: _current?.id,
     );
-    _askingLeft = false;
-    if (!mounted) return;
-    // Where the van stood, not where it is now: the delivery's position
-    // teaches the backend the drop point.
-    final stood = _stoppedAt[stop.id];
-    switch (answer) {
-      case _LeftAnswer.delivered:
-        await _deliver(stop, withPhoto: false, at: stood, late: true);
-      case _LeftAnswer.photo:
-        await _deliver(stop, withPhoto: true, at: stood, late: true);
-      case _LeftAnswer.timedOut:
-        await _deliver(stop, withPhoto: false, at: stood, late: true, note: DrivingLogic.autoConfirmNote);
-      case _LeftAnswer.notDelivered || null:
-        // Left on purpose: carry on to the next stop. This one stays on the
-        // run, undelivered, and comes round again.
-        setState(() {
-          _targetId =
-              DrivingLogic.nextAfterDelivery(_stopIds, _deliveredIds, stop.id, metersTo: _metersToId) ??
-              stop.id;
-          _targetResolved = true;
-          _resetDirections();
-        });
-        _speakIfDue();
-        _ensureRoute();
+    for (final group in left) {
+      final ids = {for (final stop in group) stop.id};
+      AppLog.auth('driving: left stops unmarked', {'stopIds': ids.join(',')});
+      final current = _current?.id, first = _unanswered.isEmpty;
+      // Where each photo is required, each needs its own question.
+      _unanswered.addAll(_requirePhoto ? [for (final stop in group) _Question([stop])] : [_Question(group)]);
+      // On to the next stop straight away, whatever the answer: directions
+      // back to the one just left would be a U-turn the driver doesn't want.
+      if (ids.contains(current)) {
+        _moveOnFrom(current!);
+      } else if (!_targetPicked) {
+        _moveOnFrom(group.first.id);
+      }
+      if (first) _ask();
     }
+  }
+
+  Set<String> get _asking => {
+    for (final question in _unanswered)
+      for (final stop in question.stops) stop.id,
+  };
+
+  /// Where next after [stopId]: the planned order, unless stops are being
+  /// done out of it - then the nearer of the earliest one skipped and the one
+  /// after this. Decided once, so it doesn't swap as the van moves.
+  void _moveOnFrom(String stopId) {
+    if (!mounted) return;
+    final dealtWith = {..._deliveredIds, ..._asking};
+    setState(() {
+      _targetId = DrivingLogic.nextAfterDelivery(_stopIds, dealtWith, stopId, metersTo: _metersToId);
+      _targetPicked = false;
+      _targetResolved = true;
+      _resetDirections();
+    });
+    _speakIfDue();
+    _ensureRoute();
+  }
+
+  _Stop? _stopById(String id) => _stops.where((s) => s.id == id).firstOrNull;
+
+  /// The stops of [question] still to be settled, in route order.
+  List<_Stop> _openIn(_Question question) => [
+    for (final left in question.stops)
+      if (_stopById(left.id) case final stop? when !stop.delivered) stop,
+  ];
+
+  /// Asks about the first parking spot unanswered, by voice and on the card.
+  /// The voice waits its turn: a question never cuts off "Turn left".
+  void _ask() {
+    _answerTimer?.cancel();
+    if (!_started || _finished) _unanswered.clear();
+    _unanswered.removeWhere((question) => _openIn(question).isEmpty);
+    if (mounted) setState(() {});
+    if (_unanswered.isEmpty) return;
+    final stops = [for (final stop in _openIn(_unanswered.first)) stop.stop];
+    _voice.say(DrivingLogic.leftLine(stops, needsPhoto: _requirePhoto), keep: true);
+    _answerItselfAfter(DrivingLogic.autoConfirmAfter);
+  }
+
+  void _answerItselfAfter(Duration wait) {
+    _answerTimer?.cancel();
+    if (!_requirePhoto) _answerTimer = Timer(wait, () => _answer(_LeftAnswer.timedOut));
+  }
+
+  /// "Not all", and each tick on the list it opens: the wait starts again.
+  void _choose({String? toggle}) {
+    if (_unanswered.isEmpty) return;
+    final question = _unanswered.first;
+    setState(() {
+      question.choosing = true;
+      question.touches++;
+      if (toggle != null && !question.notDelivered.remove(toggle)) question.notDelivered.add(toggle);
+    });
+    _answerItselfAfter(DrivingLogic.autoConfirmChoosing);
+  }
+
+  Future<void> _answer(_LeftAnswer answer) async {
+    if (_unanswered.isEmpty) return;
+    _answerTimer?.cancel();
+    final question = _unanswered.first;
+    switch (answer) {
+      case _LeftAnswer.delivered || _LeftAnswer.timedOut:
+        _markLeft(question, auto: answer == _LeftAnswer.timedOut);
+      case _LeftAnswer.photo:
+        final stop = _openIn(question).firstOrNull;
+        // Backed out of the camera, or it didn't save: ask again.
+        if (stop != null &&
+            !await _deliver(stop, withPhoto: true, at: question.stops.first.stood, late: true)) {
+          return _ask();
+        }
+      case _LeftAnswer.notDelivered:
+        // Left on purpose: it stays on the run and comes round again.
+        AppLog.auth('driving: not delivered', {'stopId': question.stops.first.id});
+    }
+    if (!mounted) return;
+    _unanswered.remove(question);
+    _ask();
+  }
+
+  /// Marks the stops of a parking spot the van has left as delivered, but for
+  /// the unticked ones, from where it stood - not where it is now, since a
+  /// delivery's position teaches the backend the drop point. Not waited for:
+  /// with no signal the write goes when there is some, and nothing on the
+  /// screen should hang on it meanwhile. Returns their ids.
+  Set<String> _markLeft(_Question question, {required bool auto}) {
+    final stops = [
+      for (final stop in _openIn(question))
+        if (!question.notDelivered.contains(stop.id)) stop,
+    ];
+    if (stops.isEmpty) return const {};
+    final ids = {for (final stop in stops) stop.id};
+    _writer
+        .deliveredTogether([
+          for (final left in question.stops)
+            if (ids.contains(left.id)) left,
+        ], note: auto ? DrivingLogic.autoConfirmNote : null)
+        .catchError((Object error, StackTrace stack) {
+          AppLog.auth.error('driving: marking left stops failed', error, stack);
+          if (!mounted) return;
+          final what = LeftStopCard.title([for (final stop in stops) stop.name]);
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text("Couldn't mark $what delivered. Mark it yourself.")));
+        });
+    if (_stops.every((s) => s.delivered || ids.contains(s.id))) {
+      _voice.say(DrivingLogic.doneLine(_stops.length));
+    } else if (auto) {
+      _voice.say(DrivingLogic.autoConfirmedLine([for (final stop in stops) stop.stop]));
+    }
+    return ids;
+  }
+
+  /// The run is ending or being left with questions open: unanswered means
+  /// delivered, as it would have a few seconds later. Returns those stops.
+  Set<String> _settleUnanswered() {
+    _answerTimer?.cancel();
+    if (_requirePhoto) return const {};
+    final settled = {for (final question in _unanswered) ..._markLeft(question, auto: true)};
+    if (mounted) setState(_unanswered.clear);
+    return settled;
   }
 
   /// A new fix: glide the van from where it is drawn to where it now is
@@ -771,15 +931,18 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
 
   // --- Actions ---------------------------------------------------------------
 
-  Future<void> _attempt(String what, Future<void> Function() action) async {
-    if (_busy) return;
+  /// Whether it worked.
+  Future<bool> _attempt(String what, Future<void> Function() action) async {
+    if (_busy) return false;
     setState(() => _busy = true);
     final messenger = ScaffoldMessenger.of(context);
     try {
       await action();
+      return true;
     } catch (error, stack) {
       AppLog.auth.error('driving: $what failed', error, stack);
       messenger.showSnackBar(SnackBar(content: Text("Couldn't $what. Check your connection and try again.")));
+      return false;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -793,14 +956,16 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
 
   Future<void> _arrive(_Stop stop) async {
     await _attempt('mark it arrived', () async {
+      _watcher.arrived(stop.id, stop.located ? stop.stop.location : null, _position);
       await _writer.arrived(stop.id);
       setState(() => _arrived.add(stop.id));
     });
   }
 
   /// [late] is a delivery confirmed after driving away: it is saved from
-  /// where the van stood ([at], possibly unknown), never from where it is now.
-  Future<void> _deliver(
+  /// where the van stood ([at], possibly unknown), never from where it is now,
+  /// and leaves the stop being driven to alone. Whether it was saved.
+  Future<bool> _deliver(
     _Stop stop, {
     required bool withPhoto,
     Position? at,
@@ -814,7 +979,7 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
         maxWidth: 1600,
         imageQuality: 85,
       );
-      if (picked == null || !mounted) return; // cancelled: still at the stop
+      if (picked == null || !mounted) return false; // cancelled: still at the stop
       setState(() => _busy = true);
       try {
         // Stamped with the moment it was taken, then shrunk (PhotoStamp).
@@ -833,16 +998,13 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
         if (mounted) setState(() => _busy = false);
       }
     }
-    await _attempt('save the delivery', () async {
+    return _attempt('save the delivery', () async {
       await _writer.delivered(stop.id, position: late ? at : _position, photo: photo, note: note);
-      _stoppedAt.remove(stop.id);
-      // Where next: the planned order, unless stops are being done out of
-      // it - then the nearer of the earliest one skipped and the one after
-      // this. Decided here, once, so it doesn't swap as the van moves.
-      _targetId = DrivingLogic.nextAfterDelivery(_stopIds, _deliveredIds, stop.id, metersTo: _metersToId);
-      _targetResolved = true;
-      _panelOpen = false;
-      _resetDirections();
+      if (!late) {
+        _watcher.marked(stop.id, stop.located ? stop.stop.location : null);
+        _moveOnFrom(stop.id);
+        _panelOpen = false;
+      }
       // The stream brings the next stop, a different id: it is said when it
       // arrives. (Clearing what was said would repeat this one meanwhile.)
       final remaining = _stops.where((s) => !s.delivered && s.id != stop.id).length;
@@ -851,7 +1013,8 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
   }
 
   Future<void> _end() async {
-    final left = _stops.where((s) => !s.delivered).length;
+    final settled = _settleUnanswered();
+    final left = _stops.where((s) => !s.delivered && !settled.contains(s.id)).length;
     if (left > 0) {
       final go = await showDialog<bool>(
         context: context,
@@ -1081,6 +1244,7 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
       case 'end':
         await _end();
       case 'leave':
+        _settleUnanswered();
         // Not awaited: offline, the write waits in Firestore's queue and
         // goes when there is signal; the driver shouldn't wait for it.
         _writer.left().catchError((Object error, StackTrace stack) {
@@ -1154,6 +1318,7 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
                 _speakIfDue();
                 _ensureRoute();
                 _syncBackground();
+                _beatIfNewStop();
               });
               return Stack(
                 children: [
@@ -1237,7 +1402,12 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
                       ],
                     ),
                   ),
-                  Positioned(left: 0, right: 0, bottom: 0, child: _buildPanel()),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [?_leftStopCard(), _buildPanel()]),
+                  ),
                 ],
               );
             },
@@ -1468,6 +1638,30 @@ class _DrivingScreenState extends State<DrivingScreen> with SingleTickerProvider
             const SizedBox(width: 10),
           ],
         ),
+      ),
+    );
+  }
+
+  /// The question about the stops last left unmarked, above the panel.
+  Widget? _leftStopCard() {
+    if (_unanswered.isEmpty || _finished) return null;
+    final question = _unanswered.first, stops = _openIn(question);
+    if (stops.isEmpty) return null;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      child: LeftStopCard(
+        // A new question, or a tick on its list, starts the countdown again.
+        key: ValueKey((question, question.touches)),
+        stops: [for (final stop in stops) (id: stop.id, name: stop.name, items: stop.stop.itemsSummary)],
+        countdown: _requirePhoto
+            ? null
+            : (question.choosing ? DrivingLogic.autoConfirmChoosing : DrivingLogic.autoConfirmAfter),
+        choosing: question.choosing,
+        notDelivered: question.notDelivered,
+        onToggle: (id) => _choose(toggle: id),
+        onYes: () => _answer(_LeftAnswer.delivered),
+        onNo: () => stops.length > 1 ? _choose() : _answer(_LeftAnswer.notDelivered),
+        onPhoto: DeliveryWriter.photosAvailable ? () => _answer(_LeftAnswer.photo) : null,
       ),
     );
   }
@@ -1962,104 +2156,16 @@ class _DrivePanel extends StatelessWidget {
 
 enum _LeftAnswer { delivered, photo, notDelivered, timedOut }
 
-/// "Delivered to Otago Glass?" after driving away from a stop without a tap.
-/// Counts down and answers "delivered" by itself, so a driver with their
-/// hands on the wheel needn't touch the phone.
-class _LeftStopDialog extends StatefulWidget {
-  const _LeftStopDialog({
-    required this.name,
-    required this.items,
-    required this.photos,
-    this.requirePhoto = false,
-  });
+/// "Delivered to ...?" about the stops of one parking spot.
+class _Question {
+  _Question(this.stops);
 
-  final String name;
-  final String items;
-  final bool photos;
+  final List<LeftStop> stops;
 
-  /// A photo is required: no countdown and no "delivered" without one - the
-  /// driver adds the photo or says it wasn't delivered.
-  final bool requirePhoto;
-
-  @override
-  State<_LeftStopDialog> createState() => _LeftStopDialogState();
-}
-
-class _LeftStopDialogState extends State<_LeftStopDialog> {
-  int _left = DrivingLogic.autoConfirmSeconds;
-  Timer? _timer;
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.requirePhoto) return;
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (_left <= 1) {
-        _close(_LeftAnswer.timedOut);
-      } else {
-        setState(() => _left--);
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  void _close(_LeftAnswer answer) {
-    _timer?.cancel();
-    Navigator.of(context).pop(answer);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text('Delivered to ${widget.name}?'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (widget.items.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Text(widget.items, style: const TextStyle(fontWeight: FontWeight.w700)),
-            ),
-          Text(
-            widget.requirePhoto
-                ? 'You drove away without marking it. A photo is needed to mark it delivered.'
-                : "You drove away without marking it. It will be marked delivered in $_left s.",
-          ),
-          const SizedBox(height: 16),
-          if (!widget.requirePhoto)
-            FilledButton(
-              onPressed: () => _close(_LeftAnswer.delivered),
-              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-              child: Text('Yes, delivered ($_left)'),
-            ),
-          if (widget.photos) ...[
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: () => _close(_LeftAnswer.photo),
-              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-              icon: const Icon(Icons.photo_camera_rounded),
-              label: const Text('Yes, and add a photo'),
-            ),
-          ],
-          const SizedBox(height: 8),
-          TextButton(
-            onPressed: () => _close(_LeftAnswer.notDelivered),
-            style: TextButton.styleFrom(
-              minimumSize: const Size.fromHeight(48),
-              foregroundColor: AppColors.danger,
-            ),
-            child: const Text('No, not delivered'),
-          ),
-        ],
-      ),
-    );
-  }
+  /// "Not all" was tapped: the list is open, and these are unticked on it.
+  bool choosing = false;
+  final notDelivered = <String>{};
+  int touches = 0;
 }
 
 /// A round outlined button on the drive bar.

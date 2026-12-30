@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../models/auto_deliver.dart';
 import '../models/driver_invitation.dart';
 import '../models/run_time.dart';
 import '../state/auth_state.dart';
@@ -148,6 +149,16 @@ class SettingsStore {
   Future<void> setVoicePrompts(bool on) async {
     AppLog.auth('setting voice prompts', {'on': on});
     await _personal.set({'voice_prompts': on}, SetOptions(merge: true));
+  }
+
+  /// A driver's own distance for marking nearby stops (AutoDeliver); null
+  /// while they follow the business's.
+  Stream<int?> autoDeliverMeters() =>
+      _personal.snapshots().map((snap) => AutoDeliver.parse(snap.data()?['auto_deliver_meters']));
+
+  Future<void> setAutoDeliverMeters(int? meters) async {
+    AppLog.auth('setting auto deliver distance', {'meters': meters});
+    await _personal.set({'auto_deliver_meters': meters ?? FieldValue.delete()}, SetOptions(merge: true));
   }
 }
 

@@ -14,15 +14,11 @@ class LiveRunArt {
   static const width = 960, height = 200;
   static const _margin = 70, _trackY = 132;
 
-  /// Where the truck sits along the track, 0..1.
-  static double fraction(int delivered, int total) => total <= 0 ? 0 : (delivered / total).clamp(0.0, 1.0);
+  /// The truck's centre, in pixels from the left, [fraction] (0..1) along.
+  static int truckX(double fraction) => (_margin + (width - 2 * _margin) * fraction.clamp(0.0, 1.0)).round();
 
-  /// The truck's centre, in pixels from the left.
-  static int truckX(int delivered, int total) =>
-      (_margin + (width - 2 * _margin) * fraction(delivered, total)).round();
-
-  /// A PNG of the track with the truck at [delivered] of [total].
-  static Uint8List track(int delivered, int total) {
+  /// A PNG of the track with the truck [fraction] (0..1) along it.
+  static Uint8List track(double fraction) {
     final brand = img.ColorRgb8(26, 86, 219);
     final soft = img.ColorRgb8(219, 228, 245);
     final ink = img.ColorRgb8(30, 41, 59);
@@ -31,7 +27,7 @@ class LiveRunArt {
 
     final image = img.Image(width: width, height: height);
     img.fill(image, color: white);
-    final x = truckX(delivered, total);
+    final x = truckX(fraction);
     const end = width - _margin;
 
     // The road: all of it faint, the part driven in blue.
@@ -46,7 +42,7 @@ class LiveRunArt {
       x: end,
       y: _trackY,
       radius: 13,
-      color: delivered >= total && total > 0 ? green : soft,
+      color: fraction >= 1 ? green : soft,
       antialias: true,
     );
     img.fillCircle(image, x: end, y: _trackY, radius: 6, color: white, antialias: true);

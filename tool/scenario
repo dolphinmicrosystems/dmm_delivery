@@ -1,0 +1,226 @@
+#!/usr/bin/env bash
+# Tests one situation in the real app, on the Android emulator, with fake data only.
+#
+#   tool/scenario                              # list the scenarios, and the customers they can use
+#   tool/scenario said_no_keeps_stop           # run one
+#   tool/scenario all                          # run them all
+#   tool/scenario new auto_deliver/my_case     # make a new one to fill in
+#
+# It starts whatever isn't running yet (Firebase emulators, local backend, Android emulator) and stops only
+# what it started. Then for each scenario: put the fake run back to the start, let Maestro drive, and
+# compare the database with the file's "# EXPECT:" lines. Nothing live is touched.
+#
+# Scenarios are .maestro/<feature>/<name>.yaml; steps they share are in .maestro/common/.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+BACKEND=../dmm-delivery-app
+OUT=build/scenarios
+APK=$OUT/test-app.apk
+APP=com.delivery.dmm_delivery
+AVD=${AVD:-Pixel_8_API_35}
+SDK=${ANDROID_HOME:-$HOME/Android/Sdk}
+export PATH="$PATH:$SDK/platform-tools:$HOME/.maestro/bin" MAESTRO_CLI_NO_ANALYTICS=1
+export MAESTRO_DISABLE_UPDATE_CHECK=true
+mkdir -p "$OUT"
+OUT=$(realpath "$OUT") APK=$(realpath -m "$APK")
+
+say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
+die() { echo "$*" >&2; exit 1; }
+street() { (cd "$BACKEND" && ./.venv/bin/python tool/local_test_street.py "$@"); }
+scenarios() { find .maestro -mindepth 2 -name '*.yaml' -not -path '.maestro/common/*' | sort; }
+port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+
+list() {
+  echo "Scenarios:"
+  scenarios | while read -r file; do
+    printf '  %-32s %s\n' "$(basename "$file" .yaml)" "$(head -1 "$file" | sed 's/^# *//')"
+  done
+  echo
+  street --names
+  echo
+  echo "Run one:   tool/scenario <name>"
+  echo "Run all:   tool/scenario all"
+  echo "Add one:   tool/scenario new auto_deliver/<name>"
+}
+
+new() {
+  local name=${1:-}
+  [[ "$name" =~ ^[a-z0-9_]+/[a-z0-9_]+$ && "$name" != common/* ]] \
+    || die "Give it a feature and a name, in small letters: tool/scenario new auto_deliver/drove_past_not_marked"
+  local file=.maestro/$name.yaml
+  [[ ! -e "$file" ]] || die "$file is already there."
+  [[ -z "$(find .maestro -name "$(basename "$file")")" ]] || die "Another scenario has that name already."
+  mkdir -p "$(dirname "$file")"
+  cat > "$file" <<YAML
+# Say here in one line what happens, and what should come of it.
+#
+# What the database must say afterwards. Customers not listed must be "not marked".
+# Use: marked by itself / marked by the driver / not marked
+# EXPECT: Princes Street Offices = marked by itself
+appId: $APP
+name: $(basename "$name" | tr '_' ' ')
+---
+- runFlow: ../common/start_fresh.yaml
+
+- runFlow:
+    file: ../common/stop_and_leave.yaml
+    env:
+      CUSTOMER: Princes Street Offices
+
+# What the driver does, and what the screen should say:
+- extendedWaitUntil:
+    visible: "(?s).*1 delivered.*"
+    timeout: 30000
+YAML
+  echo "Made $file. Edit it, then run: tool/scenario $(basename "$name")"
+}
+
+# --- Starting and stopping ------------------------------------------------------------------
+
+started=()        # process groups this script started
+started_phone=""
+
+stop_what_we_started() {
+  local status=$?
+  trap - EXIT INT TERM
+  if [[ -n "$started_phone" || ${#started[@]} -gt 0 ]]; then
+    say "Stopping what this command started"
+    [[ -z "$started_phone" ]] || adb -s "$started_phone" emu kill >/dev/null 2>&1 || true
+    local i pid
+    for ((i = ${#started[@]} - 1; i >= 0; i--)); do
+      pid=${started[i]}
+      kill -INT -- "-$pid" 2>/dev/null || true
+      for _ in {1..30}; do kill -0 -- "-$pid" 2>/dev/null || break; sleep 1; done
+      kill -TERM -- "-$pid" 2>/dev/null || true
+    done
+  fi
+  exit "$status"
+}
+
+background() {   # background <log name> <command...>: in its own process group, so it can be stopped whole
+  local log=$OUT/$1.log; shift
+  # Through Python: bash starts background jobs with Ctrl+C ignored, and the emulators save on Ctrl+C.
+  python3 -c 'import os, signal, sys
+os.setsid(); signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' \
+    "$@" >"$log" 2>&1 </dev/null &
+  started+=($!)
+}
+
+wait_until() {   # wait_until <seconds> <what> <log name> <command...>
+  local seconds=$1 what=$2 log=$OUT/$3.log; shift 3
+  for ((i = 0; i < seconds; i++)); do "$@" && return; sleep 1; done
+  tail -15 "$log" >&2 || true
+  die "$what did not start. Its output is in $log"
+}
+
+phone() { adb devices | awk '/^emulator-[0-9]+\tdevice$/ {print $1; exit}'; }
+phone_ready() { [[ -n "$(phone)" && "$(adb -s "$(phone)" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; }
+emulators_ready() { port_open 8080 && port_open 9099 && port_open 9199; }
+
+start_everything() {
+  trap stop_what_we_started EXIT
+  trap 'exit 130' INT TERM
+
+  if emulators_ready; then echo "Firebase emulators: already running"
+  else
+    echo "Firebase emulators: starting"
+    background emulators "$BACKEND/tool/local_up.sh"
+    wait_until 120 "The Firebase emulators" emulators emulators_ready
+  fi
+
+  if port_open 8085; then
+    echo "Local backend: already running"
+    local pid since
+    pid=$(pgrep -of 'tool/local_backend.py' || true)
+    if [[ -n "$pid" ]]; then
+      since=$(($(date +%s) - $(ps -o etimes= -p "$pid")))
+      [[ -z "$(find "$BACKEND/src" -name '*.py' -newermt "@$since" -print -quit)" ]] \
+        || echo "  NOTE: backend code changed since it started. Restart it to test the change."
+    fi
+  else
+    echo "Local backend: starting"
+    background backend env -C "$BACKEND" ./.venv/bin/python tool/local_backend.py
+    wait_until 90 "The local backend" backend port_open 8085
+  fi
+
+  if [[ -n "$(phone)" ]]; then echo "Android emulator: already running"
+  else
+    echo "Android emulator: starting (a minute or two)"
+    # -no-snapshot: a saved state can bring back an old app.
+    background phone "$SDK/emulator/emulator" -avd "$AVD" -no-snapshot
+    wait_until 240 "The Android emulator" phone phone_ready
+    started_phone=$(phone)
+  fi
+  wait_until 120 "The Android emulator" phone phone_ready
+  ANDROID_SERIAL=$(phone); export ANDROID_SERIAL
+}
+
+install_test_app() {
+  if [[ ! -f "$APK" || -n "$(find lib assets android/app/src pubspec.yaml pubspec.lock -newer "$APK" -print -quit 2>/dev/null)" ]]; then
+    echo "Test app: building, because the code changed (a few minutes)"
+    flutter build apk --debug --dart-define-from-file=dart_defines.json --dart-define=USE_EMULATORS=true \
+      >"$OUT/build.log" 2>&1 || { tail -30 "$OUT/build.log" >&2; die "The app did not build."; }
+    cp build/app/outputs/flutter-apk/app-debug.apk "$APK"
+  fi
+  local path installed=""
+  path=$(adb shell pm path "$APP" 2>/dev/null | tr -d '\r' | sed -n '1s/package://p' || true)
+  [[ -z "$path" ]] || installed=$(adb shell sha256sum "$path" | cut -d' ' -f1)
+  if [[ "$installed" == "$(sha256sum "$APK" | cut -d' ' -f1)" ]]; then echo "Test app: already installed"
+  else echo "Test app: installing"; adb install -r "$APK" >/dev/null; fi
+}
+
+reset_street() {
+  local status=0
+  street >"$OUT/street.log" 2>&1 || status=$?
+  if [[ $status == 3 ]]; then   # no demo route yet
+    echo "Fake customers: adding them (first time only)"
+    (cd "$BACKEND" && ./.venv/bin/python tool/local_seed.py --ready) >"$OUT/seed.log" 2>&1 \
+      || { tail -15 "$OUT/seed.log" >&2; die "The fake customers were not added."; }
+    status=0; street >"$OUT/street.log" 2>&1 || status=$?
+  fi
+  [[ $status == 0 ]] || { cat "$OUT/street.log" >&2; die "The fake run was not reset."; }
+}
+
+run_one() {   # 0 when both the screen and the database were right
+  local file=$1 name screen=0 database=0
+  name=$(basename "$file" .yaml)
+  say "$name: $(head -1 "$file" | sed 's/^# *//')"
+  adb shell am force-stop "$APP"
+  reset_street
+  maestro --device "$ANDROID_SERIAL" test -e TEST_DRIVER_EMAIL=driver@demo.test -e STREET="$(street --latitudes)" \
+    --test-output-dir "$OUT/$name" "$file" || screen=1
+  adb shell cmd connectivity airplane-mode disable >/dev/null 2>&1 || true   # in case it stopped while offline
+  echo "What the database says:"
+  street --expect "$(realpath "$file")" || database=1
+  [[ $screen == 0 && $database == 0 ]]
+}
+
+run() {
+  local files=("$@") results=() failed=0 file
+  for file in "${files[@]}"; do street --expect "$(realpath "$file")" --names >/dev/null; done   # typing mistakes first
+  say "Getting ready"
+  start_everything
+  install_test_app
+  for file in "${files[@]}"; do
+    if run_one "$file"; then results+=("PASS  $(basename "$file" .yaml)")
+    else results+=("FAIL  $(basename "$file" .yaml)"); failed=$((failed + 1)); fi
+  done
+  say "Result"
+  printf '  %s\n' "${results[@]}"
+  [[ $failed == 0 ]] || { echo "  Screenshots of what went wrong: $OUT"; return 1; }
+}
+
+case "${1:-}" in
+  "" | -h | --help) list ;;
+  new) new "${2:-}" ;;
+  all) mapfile -t files < <(scenarios); run "${files[@]}" ;;
+  *)
+    files=()
+    for name in "$@"; do
+      file=$(scenarios | grep -F -- "/$(basename "$name" .yaml).yaml" || true)
+      [[ -n "$file" ]] || { echo "No scenario called '$name'." >&2; echo >&2; list >&2; exit 1; }
+      files+=("$file")
+    done
+    run "${files[@]}" ;;
+esac

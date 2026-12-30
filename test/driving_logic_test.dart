@@ -6,7 +6,7 @@ import 'package:latlong2/latlong.dart';
 // Two real South Runsheet neighbours in Dunedin.
 const orari = LatLng(-45.8907, 170.4958);
 
-RunStop stop(String id, {String name = 'Otago Glass', String note = '', List<StopItem> items = const []}) =>
+RunStop stop(String id, {String name = 'Harbour Glass', String note = '', List<StopItem> items = const []}) =>
     RunStop(
       id: id,
       seqOrder: 0,
@@ -54,30 +54,29 @@ void main() {
 
     expect(
       DrivingLogic.startLine('Run 3', 60, glass),
-      'Starting Run 3. 60 stops. First: Otago Glass, 12 Orari Street.',
+      'Starting Run 3. 60 stops. First: Harbour Glass, 12 Orari Street.',
     );
     expect(
       DrivingLogic.nextLine(glass, meters: 612, direction: 'north-east'),
-      'Next: Otago Glass, 12 Orari Street. 600 metres north-east.',
+      'Next: Harbour Glass, 12 Orari Street. 600 metres north-east.',
     );
-    expect(DrivingLogic.approachLine(glass), 'Approaching Otago Glass.');
+    expect(DrivingLogic.approachLine(glass), 'Approaching Harbour Glass.');
     expect(
       DrivingLogic.arriveLine(glass),
-      'You have arrived at Otago Glass. Deliver 2 Trim 2L, 1 Blue top 1L. Leave at the back door.',
+      'You have arrived at Harbour Glass. Deliver 2 Trim 2L, 1 Blue top 1L. Leave at the back door.',
     );
-    expect(DrivingLogic.leftLine(glass), 'Did you deliver to Otago Glass?');
+    expect(DrivingLogic.leftLine([glass]), 'Did you deliver to Harbour Glass? Tap No if not.');
+    expect(DrivingLogic.leftLine([glass], needsPhoto: true), 'Did you deliver to Harbour Glass? It needs a photo.');
+    expect(
+      DrivingLogic.leftLine([glass, glass, glass]),
+      'Did you deliver to Harbour Glass and 2 stops nearby? Tap Not all if not.',
+    );
+    expect(DrivingLogic.autoConfirmedLine([glass]), 'Harbour Glass marked delivered.');
+    expect(DrivingLogic.autoConfirmedLine([glass, glass]), '2 stops marked delivered.');
     expect(DrivingLogic.doneLine(60), "That's all 60 delivered. Head back to the depot.");
   });
 
   group('driving away from a stop', () {
-    test('standing at a stop counts; driving past it does not', () {
-      expect(DrivingLogic.hasStoppedAt(30, accuracy: 10, speed: 0.2), isTrue);
-      expect(DrivingLogic.hasStoppedAt(30, accuracy: 10, speed: 12), isFalse);
-      expect(DrivingLogic.hasStoppedAt(400, speed: 0), isFalse);
-      // A phone that reports no speed is taken at its position.
-      expect(DrivingLogic.hasStoppedAt(30), isTrue);
-    });
-
     test('leaving means well clear, not GPS drift at the kerb', () {
       expect(DrivingLogic.hasLeft(90), isFalse);
       expect(DrivingLogic.hasLeft(160), isTrue);

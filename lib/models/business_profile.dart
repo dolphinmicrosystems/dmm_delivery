@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'auto_deliver.dart';
+
 /// How a business presents itself and runs its deliveries:
 /// `business_profile/{ownerUid}`, written from the owner's Settings and read
 /// by the owner and their drivers (firestore.rules).
@@ -13,6 +15,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 ///  * [requirePhoto] - every delivery needs a photo: the driving screen
 ///    drops "Deliver without a photo", and driving away from a stop asks for
 ///    one instead of confirming by itself.
+///  * [autoDeliverMeters] - how far around a stop others are marked delivered
+///    with it (AutoDeliver); null until the owner chooses.
 ///
 /// Separate from `app_settings/{ownerUid}`, which only owners may read: a
 /// driver needs these.
@@ -23,6 +27,7 @@ class BusinessProfile {
     this.country = defaultCountry,
     this.timezone = defaultTimezone,
     this.requirePhoto = false,
+    this.autoDeliverMeters,
   });
 
   static const empty = BusinessProfile();
@@ -40,6 +45,7 @@ class BusinessProfile {
   final String country;
   final String timezone;
   final bool requirePhoto;
+  final int? autoDeliverMeters;
 
   bool get hasBranding => logo != null || (name?.isNotEmpty ?? false);
 
@@ -60,6 +66,7 @@ class BusinessProfile {
           ? zone!
           : (known?.timezones.first ?? defaultTimezone),
       requirePhoto: data['require_photo'] == true,
+      autoDeliverMeters: AutoDeliver.parse(data['auto_deliver_meters']),
     );
   }
 }

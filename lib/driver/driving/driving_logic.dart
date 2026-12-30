@@ -72,12 +72,8 @@ class DrivingLogic {
   static bool isNear(double meters, {double? accuracy}) =>
       meters <= arriveRadiusMeters + (accuracy ?? 0).clamp(0, maxAccuracyAllowance);
 
-  /// The van counts as having stopped at a stop when it is within the arrive
-  /// radius and (nearly) standing still - driving past one doesn't count.
+  /// At or under this the van counts as standing still (StopWatcher).
   static const stoppedSpeed = 1.5; // m/s
-
-  static bool hasStoppedAt(double meters, {double? accuracy, double? speed}) =>
-      isNear(meters, accuracy: accuracy) && (speed == null || speed < 0 || speed <= stoppedSpeed);
 
   /// Driven away from a stop: well clear of the arrive radius, whatever the
   /// fix's uncertainty, so GPS drift at the kerb never reads as leaving.
@@ -86,8 +82,12 @@ class DrivingLogic {
   static bool hasLeft(double meters, {double? accuracy}) =>
       meters > leaveRadiusMeters + (accuracy ?? 0).clamp(0, maxAccuracyAllowance);
 
-  /// How long "Delivered to ...?" waits before answering itself.
-  static const autoConfirmSeconds = 10;
+  /// How long "Delivered to ...?" waits before answering itself: long enough
+  /// to hear the question and tap No without hurrying.
+  static const autoConfirmAfter = Duration(seconds: 15);
+
+  /// With the list of several stops open: from the last tick on it.
+  static const autoConfirmChoosing = Duration(seconds: 30);
 
   /// Saved on a stop marked delivered by the countdown, not by a tap.
   static const autoConfirmNote = 'Marked delivered automatically after driving away';
@@ -117,24 +117,24 @@ class DrivingLogic {
 
   // --- What the voice says -------------------------------------------------
 
-  /// On Start: "Starting Run 3. 60 stops. First: Otago Glass, 12 Orari Street."
+  /// On Start: "Starting Run 3. 60 stops. First: Harbour Glass, 12 Orari Street."
   static String startLine(String routeName, int stopCount, RunStop? first) => [
     'Starting $routeName.',
     '$stopCount ${stopCount == 1 ? 'stop' : 'stops'}.',
     if (first != null) 'First: ${_who(first)}.',
   ].join(' ');
 
-  /// Where to go: "Next: Otago Glass, 12 Orari Street. 600 metres north-east."
+  /// Where to go: "Next: Harbour Glass, 12 Orari Street. 600 metres north-east."
   static String nextLine(RunStop stop, {double? meters, String? direction}) => [
     'Next: ${_who(stop)}.',
     if (meters != null && direction != null) '${spokenDistance(meters)} $direction.',
   ].join(' ');
 
-  /// Close to the stop: "Approaching Otago Glass." What to deliver is said on
+  /// Close to the stop: "Approaching Harbour Glass." What to deliver is said on
   /// arrival ([arriveLine]), when the driver is about to pick it up.
   static String approachLine(RunStop stop) => 'Approaching ${_name(stop)}.';
 
-  /// At the stop: "You have arrived at Otago Glass. Deliver 2 Trim 2L, 1 Blue
+  /// At the stop: "You have arrived at Harbour Glass. Deliver 2 Trim 2L, 1 Blue
   /// top 1L. Leave at the back door." - the items, then the owner's note.
   static String arriveLine(RunStop stop) => [
     'You have arrived at ${_name(stop)}.',
@@ -143,8 +143,22 @@ class DrivingLogic {
     if (stop.instructions case final note? when note.trim().isNotEmpty) _sentence(note.trim()),
   ].join(' ');
 
-  /// Driven away without a tap: "Did you deliver to Otago Glass?"
-  static String leftLine(RunStop stop) => 'Did you deliver to ${_name(stop)}?';
+  /// Driven away without a tap: "Did you deliver to Harbour Glass? Tap No if
+  /// not.", or "... and 3 stops nearby? Tap Not all if not." With
+  /// [needsPhoto] it waits for one instead.
+  static String leftLine(List<RunStop> stops, {bool needsPhoto = false}) {
+    final others = stops.length - 1;
+    final who = [
+      _name(stops.first),
+      if (others > 0) '$others ${others == 1 ? 'stop' : 'stops'} nearby',
+    ].join(' and ');
+    final how = needsPhoto ? 'It needs a photo.' : 'Tap ${others > 0 ? 'Not all' : 'No'} if not.';
+    return 'Did you deliver to $who? $how';
+  }
+
+  /// Nobody answered: "Harbour Glass marked delivered.", "4 stops marked delivered."
+  static String autoConfirmedLine(List<RunStop> stops) =>
+      '${stops.length == 1 ? _name(stops.first) : '${stops.length} stops'} marked delivered.';
 
   static String _name(RunStop stop) => stop.customerName.isEmpty ? stop.address : stop.customerName;
 

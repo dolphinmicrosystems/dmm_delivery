@@ -1,0 +1,27 @@
+# The driver stops at a customer, drives off and answers "No": the stop stays on the run.
+#
+# What the database must say afterwards. Customers not listed must be "not marked".
+# EXPECT: Princes Street Offices = not marked
+appId: com.delivery.dmm_delivery
+name: Said No, so the stop is kept
+---
+- runFlow: ../common/start_fresh.yaml
+
+- runFlow:
+    file: ../common/stop_and_leave.yaml
+    env:
+      CUSTOMER: Princes Street Offices
+
+- extendedWaitUntil:
+    visible: "(?s).*Delivered to Princes Street Offices.*"
+    timeout: 10000
+- tapOn:
+    text: "No"
+    waitToSettleTimeoutMs: 500   # the countdown bar never stops moving, so don't wait for it
+
+# Longer than the 15 seconds after which an unanswered stop is marked by itself.
+- extendedWaitUntil:
+    visible: "(?s).*1 delivered.*"
+    timeout: 20000
+    optional: true
+- assertVisible: "(?s).*0 delivered.*"
