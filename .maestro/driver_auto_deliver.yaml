@@ -1,0 +1,208 @@
+# Stops marked delivered by themselves: Maestro is both the van (setLocation) and the driver's finger.
+# The street and what should happen at each stop are in the backend's tool/local_test_street.py;
+# tool/e2e.sh --local lays the street out first, and checks what was saved afterwards.
+appId: com.delivery.dmm_delivery
+name: Stops marked delivered by themselves
+tags:
+  - driving
+  - local
+---
+- launchApp:
+    permissions:
+      all: allow
+- setLocation:
+    latitude: "-45.885396"
+    longitude: "170.500000"
+- runFlow: common/sign_in_driver.yaml
+- runFlow: common/start_today_run.yaml
+- extendedWaitUntil:
+    visible: "(?s).*0 delivered.*"
+    timeout: 20000
+
+# 1. Stop, drive off, touch nothing: asked about it and the two within 100 m, then marked.
+- setLocation:
+    latitude: "-45.880000"
+    longitude: "170.500000"
+- extendedWaitUntil:
+    visible: "THIS NEVER SHOWS"
+    timeout: 9000
+    optional: true
+- setLocation:
+    latitude: "-45.879955"
+    longitude: "170.500000"
+- extendedWaitUntil:
+    visible: "THIS NEVER SHOWS"
+    timeout: 3000
+    optional: true
+- setLocation:
+    latitude: "-45.875503"
+    longitude: "170.500000"
+- extendedWaitUntil:
+    visible: "(?s).*Delivered to Octagon Corner Cafe and 2 nearby.*"
+    timeout: 10000
+- takeScreenshot: 1_question
+- extendedWaitUntil:
+    visible: "(?s).*3 delivered.*"
+    timeout: 25000
+
+# 2. "No" keeps the stop on the run.
+- setLocation:
+    latitude: "-45.871007"
+    longitude: "170.500000"
+- extendedWaitUntil:
+    visible: "THIS NEVER SHOWS"
+    timeout: 9000
+    optional: true
+- setLocation:
+    latitude: "-45.870962"
+    longitude: "170.500000"
+- extendedWaitUntil:
+    visible: "THIS NEVER SHOWS"
+    timeout: 3000
+    optional: true
+- setLocation:
+    latitude: "-45.866510"
+    longitude: "170.500000"
+- extendedWaitUntil:
+    visible: "(?s).*Delivered to Princes Street Offices.*"
+    timeout: 10000
+- tapOn: "No"
+- assertVisible: "(?s).*3 delivered.*"
+
+# 3. "Not all": untick the one that wasn't.
+- setLocation:
+    latitude: "-45.862014"
+    longitude: "170.500000"
+- extendedWaitUntil:
+    visible: "THIS NEVER SHOWS"
+    timeout: 9000
+    optional: true
+- setLocation:
+    latitude: "-45.861969"
+    longitude: "170.500000"
+- extendedWaitUntil:
+    visible: "THIS NEVER SHOWS"
+    timeout: 3000
+    optional: true
+- setLocation:
+    latitude: "-45.857517"
+    longitude: "170.500000"
+- extendedWaitUntil:
+    visible: "(?s).*Delivered to Railway Station Kiosk and 2 nearby.*"
+    timeout: 10000
+- tapOn: "Not all"
+- tapOn: "Castle Street Flats"
+- takeScreenshot: 3_not_all
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible: "(?s).*5 delivered.*"
+    timeout: 10000
+
+# 4. Marked at the door by hand: nothing to ask on driving away.
+- setLocation:
+    latitude: "-45.853020"
+    longitude: "170.500000"
+- runFlow:
+    when:
+      visible: "(?s).*Deliver here.*"
+    commands:
+      - tapOn: "(?s).*Deliver here.*"
+- runFlow:
+    when:
+      visible: "Arrived"
+    commands:
+      - tapOn: "Arrived"
+- tapOn: "Deliver without a photo|Delivered"
+- extendedWaitUntil:
+    visible: "(?s).*6 delivered.*"
+    timeout: 10000
+- setLocation:
+    latitude: "-45.852975"
+    longitude: "170.500000"
+- extendedWaitUntil:
+    visible: "THIS NEVER SHOWS"
+    timeout: 8000
+    optional: true
+- setLocation:
+    latitude: "-45.848524"
+    longitude: "170.500000"
+- extendedWaitUntil:
+    visible: "THIS NEVER SHOWS"
+    timeout: 4000
+    optional: true
+- assertNotVisible: "(?s).*Delivered to .*"
+
+# 5. Driving past at 43 km/h is not a stop.
+- travel:
+    points:
+      - -45.846275,170.500000
+      - -45.841329,170.500000
+    speed: 12
+- assertNotVisible: "(?s).*Delivered to .*"
+- assertVisible: "(?s).*6 delivered.*"
+
+# 6. The driver's own distance: "Only that stop" leaves the one 50 m away alone.
+- back
+- tapOn: "Leave"
+- tapOn: "Open navigation menu"
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "Only that stop"
+- takeScreenshot: 6_setting
+- tapOn: "Only that stop"
+- back
+- runFlow: common/start_today_run.yaml
+- extendedWaitUntil:
+    visible: "(?s).*6 delivered.*"
+    timeout: 20000
+- setLocation:
+    latitude: "-45.830537"
+    longitude: "170.500000"
+- extendedWaitUntil:
+    visible: "THIS NEVER SHOWS"
+    timeout: 9000
+    optional: true
+- setLocation:
+    latitude: "-45.830492"
+    longitude: "170.500000"
+- extendedWaitUntil:
+    visible: "THIS NEVER SHOWS"
+    timeout: 3000
+    optional: true
+- setLocation:
+    latitude: "-45.826041"
+    longitude: "170.500000"
+- extendedWaitUntil:
+    visible: "(?s).*Delivered to Maori Hill Medical\\?.*"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "(?s).*7 delivered.*"
+    timeout: 25000
+
+# 7. No internet: marked on the phone, saved once it is back.
+- setAirplaneMode: enabled
+- setLocation:
+    latitude: "-45.821544"
+    longitude: "170.500000"
+- extendedWaitUntil:
+    visible: "THIS NEVER SHOWS"
+    timeout: 9000
+    optional: true
+- setLocation:
+    latitude: "-45.821499"
+    longitude: "170.500000"
+- extendedWaitUntil:
+    visible: "THIS NEVER SHOWS"
+    timeout: 3000
+    optional: true
+- setLocation:
+    latitude: "-45.817048"
+    longitude: "170.500000"
+- extendedWaitUntil:
+    visible: "(?s).*8 delivered.*"
+    timeout: 35000
+- setAirplaneMode: disabled
+- extendedWaitUntil:
+    visible: "THIS NEVER SHOWS"
+    timeout: 15000
+    optional: true
