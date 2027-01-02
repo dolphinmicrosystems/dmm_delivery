@@ -58,8 +58,11 @@ several things that look like bugs (two presence states, no map panel on the boa
   `10.0.2.2` (`EMULATOR_HOST` overrides), replaces Google's picker with a test-account sheet
   (`local_account_sheet.dart`), and signs out a saved session from the other kind of build. Bucket and
   driver-access reads go through **`Backend.*`**, not `InfraConfig.*`, so they follow the switch. Debug builds
-  allow cleartext http (`android/app/src/debug/AndroidManifest.xml`) for the emulators. Maestro:
-  `tool/e2e.sh --local [--build]`.
+  allow cleartext http (`android/app/src/debug/AndroidManifest.xml`) for the emulators.
+- **Maestro scenarios** (guide: `.maestro/README.md`): `tool/scenario [<name>|all|new <feature>/<name>]`, fake data only.
+  It starts and stops everything itself, builds the test app when the code changed, and checks the database against the
+  file's `# EXPECT:` lines. One YAML per scenario in `.maestro/<feature>/`, shared steps in `.maestro/common/`; the fake
+  street is the backend's `tool/local_test_street.py`. `tool/e2e.sh [--local]` runs the older flows in `.maestro/`.
 
 Lints come from `package:flutter_lints/flutter.yaml`; the analyzer excludes `build/**` and every
 platform directory (`android/**`, `ios/**`, `web/**`, …).
