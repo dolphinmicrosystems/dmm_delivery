@@ -3,6 +3,7 @@
 Dunedin Delivery App
 
 - Building and environment config: [BUILD.md](BUILD.md)
+- Testing the app with a robot (Maestro): [.maestro/README.md](.maestro/README.md)
 - Publishing to Google Play (beta and releases): [RELEASING.md](RELEASING.md)
 
 ## Getting Started

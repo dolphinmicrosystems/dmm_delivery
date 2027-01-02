@@ -1,6 +1,6 @@
 # Stops marked delivered by themselves: Maestro is both the van (setLocation) and the driver's finger.
-# The street and what should happen at each stop are in the backend's tool/local_test_street.py;
-# tool/e2e.sh --local lays the street out first, and checks what was saved afterwards.
+# The street and what should happen at each stop are in the backend's tool/local_test_street.py: run it before
+# this, and with --check afterwards. Being replaced by one small file per case in auto_deliver/ (README.md).
 appId: com.delivery.dmm_delivery
 name: Stops marked delivered by themselves
 tags:

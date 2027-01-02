@@ -80,10 +80,12 @@ YAML
 
 started=()        # process groups this script started
 started_phone=""
+store_paused=""   # the emulator whose Play Store is switched off
 
 stop_what_we_started() {
   local status=$?
   trap - EXIT INT TERM
+  [[ -z "$store_paused" ]] || adb -s "$store_paused" shell pm enable com.android.vending >/dev/null 2>&1 || true
   if [[ -n "$started_phone" || ${#started[@]} -gt 0 ]]; then
     say "Stopping what this command started"
     [[ -z "$started_phone" ]] || adb -s "$started_phone" emu kill >/dev/null 2>&1 || true
@@ -154,6 +156,10 @@ start_everything() {
   fi
   wait_until 120 "The Android emulator" phone phone_ready
   ANDROID_SERIAL=$(phone); export ANDROID_SERIAL
+  # An update of Google Play services closes the app mid-test, and the Play Store likes to do that just after
+  # the phone starts. Switched back on at the end.
+  store_paused=$ANDROID_SERIAL
+  adb shell pm disable-user --user 0 com.android.vending >/dev/null 2>&1 || true
 }
 
 install_test_app() {

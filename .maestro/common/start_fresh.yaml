@@ -9,6 +9,9 @@ appId: com.delivery.dmm_delivery
 - setLocation:   # 600 m before the first customer
     latitude: "-45.885396"
     longitude: "170.500000"
+- extendedWaitUntil:   # a phone that has only just started can take a minute to open the app
+    visible: "Who are you signing in as?"
+    timeout: 90000
 - runFlow: sign_in_driver.yaml
 - runFlow: start_today_run.yaml
 - extendedWaitUntil:
