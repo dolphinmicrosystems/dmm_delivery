@@ -79,10 +79,9 @@ Generated configuration and environment boundaries:
   and obtain environment-change approval first. Those changes need human review;
   ephemeral CI writes are not a durable environment migration.
   Plain local builds require no gcloud credentials and no config sync.
-  cloudbuild.yaml is manually scoped verify/build configuration; a file alone
-  is not proof of a registered trigger, passing CI or deployed infrastructure.
-  It uses floating stable images, not a guarantee of the locally verified SDK.
-  It does not replace a full client test gate.
+  CI is .github/workflows/: checks.yml (analyze, test) and release.yml (the same,
+  then build, sign and upload to Google Play). Neither runs config sync; a workflow
+  file alone is not proof of a passing run or a release.
 
 Identity, tenancy and navigation:
 

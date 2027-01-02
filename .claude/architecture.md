@@ -24,7 +24,7 @@ Reading routes:
     the coordinated migration destination of the detailed .claude/CLAUDE.md.
   TDD workflow: .claude/tdd/README.md.
   Review workflow: .claude/review/README.md.
-  Build/environment operations: BUILD.md; cloudbuild.yaml;
+  Build/environment operations: BUILD.md; .github/workflows/;
     tool/generate_infra_config.sh. Do not run config sync for ordinary builds.
   The low-level guide is owned by the coordinated documentation migration;
   its destination above is not a backend implementation path.
@@ -395,16 +395,17 @@ Infrastructure and repository separation:
     GCP/Firebase state. The script is not part of routine local startup. It can
     reconfigure Firebase on an explicit environment move; that operation was
     not run. BUILD.md governs its scope and human review.
-  cloudbuild.yaml describes require-target-project -> sync-infra-config ->
-    flutter-analyze -> release appbundle. It uses a floating stable Flutter
-    image, not the verified local SDK pin, and does not run flutter test.
-    Pipeline existence is not evidence of a registered trigger or passing CI.
+  .github/workflows/checks.yml runs analyze and test on dev pushes and pull
+    requests into prod; release.yml repeats them on a merge into prod, then
+    builds, signs and uploads to Google Play (only when the repository variable
+    RELEASE_ENABLED is true). Both pin the Flutter version. Neither runs config
+    sync: they build from the committed config.
   Android release currently uses the project's debug signing configuration,
     not a production release key. Map key/package/certificate restrictions
     are a backend contract that must match the signing identity.
   Sources: lib/config/infra_config.dart; lib/main.dart:17-18;
     tool/generate_infra_config.sh:60,91-142,189-199; BUILD.md;
-    cloudbuild.yaml:43-84; android/app/build.gradle.kts:43-64.
+    .github/workflows/; android/app/build.gradle.kts:43-64.
 
 Sequence diagrams:
   Each numbered diagram proceeds top to bottom. C arrows are inspected CLIENT

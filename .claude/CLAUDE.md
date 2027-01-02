@@ -68,7 +68,7 @@ Lints come from `package:flutter_lints/flutter.yaml`; the analyzer excludes `bui
 platform directory (`android/**`, `ios/**`, `web/**`, …).
 
 **`BUILD.md` is the authority on builds that touch infra** — its decision table covers the four cases
-(plain local build, routine config sync, environment move, Cloud Build pipeline). The short version: a
+(plain local build, routine config sync, environment move, GitHub Actions pipeline). The short version: a
 normal build needs no GCP credentials at all; only a bucket/client rotation or an environment change
 needs the script.
 
@@ -291,7 +291,7 @@ markers itself via `flutter_map`; every map draws `BasemapLayer` (see Basemaps b
   the middle. No exception, no failed request, nothing for a tile layer to report: the only symptom is a
   screenshot. The key is free from `carto.com/basemaps/apikey`, arrives by email with no account, and
   rides as `?key=` (**not** `?api_key=`, which is silently ignored). It lives in `MapConfig` behind
-  `--dart-define=CARTO_API_KEY`, never hardcoded, and `cloudbuild.yaml` passes it as `_CARTO_API_KEY`.
+  `--dart-define=CARTO_API_KEY`, never hardcoded; `release.yml` passes it in from the `DART_DEFINES_JSON` secret.
   `MapConfig.basemapUrlFor` exists so both branches are testable — `cartoApiKey` is a compile-time
   constant, so a test of the getter only ever sees the branch the test run was built with. CARTO's terms
   require the CARTO + OpenStreetMap credit `BasemapAttribution` renders on every map; they are also

@@ -35,10 +35,9 @@
 # Caveat this does NOT solve: flutterfire configure only rewrites files in
 # this local working directory. Run this on your own machine and it's a
 # normal `git status` away from a commit. Run it inside CI and those
-# changes die with the ephemeral checkout unless that pipeline also commits
-# and pushes them - which cloudbuild.yaml's sync-infra-config step does
-# not currently do. Treat an environment move as a local, human-run,
-# human-committed operation for now.
+# changes die with the ephemeral checkout. The GitHub Actions workflows
+# don't run this script: they build from what is committed. Treat an
+# environment move as a local, human-run, human-committed operation.
 #
 # Usage:
 #   GCP_PROJECT_ID=i-destiny-428904-s2 ./tool/generate_infra_config.sh          # routine refresh, same project

@@ -14,14 +14,14 @@ see `AGENTS.md` and `.claude/technical-lld.md`. This file is about *which enviro
 | Build/run against whatever's already committed, no infra changed | [1. Local, no script](#1-local-build---no-script) |
 | Refresh config after a bucket/key rotation, *same* GCP project | [2. Local, routine sync](#2-local-build---routine-sync-same-project) |
 | Point this checkout at a *different* GCP project (QA, a new deploy) | [3. Local, environment move](#3-local-build---environment-move) |
-| Run this in CI (Cloud Build) | [4. Pipeline](#4-pipeline-cloud-build) |
+| Test every change, or release the app to Google Play | [4. Pipeline](#4-pipeline-github-actions) |
 
 ## Prerequisites
 
 - Flutter 3.44+ with Dart 3.12+ (`flutter --version` should work). The
   committed dependencies require these minimums; Flutter 3.41 / Dart 3.11
   cannot resolve them. Verified locally with Flutter 3.47.7 / Dart 3.13.5.
-- For cases 2-4: [`gcloud`](https://cloud.google.com/sdk/docs/install), authenticated (`gcloud auth login`) as an account with at least read access on the target GCP project
+- For cases 2-3: [`gcloud`](https://cloud.google.com/sdk/docs/install), authenticated (`gcloud auth login`) as an account with at least read access on the target GCP project
 - For case 3 only: FlutterFire CLI + Firebase CLI:
   ```
   npm install -g firebase-tools
@@ -120,64 +120,26 @@ git commit -m "Point app at new-qa-project-id"
 only writes files to whatever working directory it runs in - if this ran
 inside CI's ephemeral checkout instead, those writes would be deleted with
 the workspace at the end of the build and never reach the actual git
-repository. See [4. Pipeline](#4-pipeline-cloud-build) for what that means
-in practice.
+repository. The pipeline builds from whatever is committed, so commit the
+result before you release (see [4. Pipeline](#4-pipeline-github-actions)).
 
 ---
 
-## 4. Pipeline (Cloud Build)
+## 4. Pipeline (GitHub Actions)
 
-Defined in `cloudbuild.yaml`, manually triggered (deliberately not on every
-push - an environment-affecting step warrants a human explicitly choosing
-the target each time).
+Two workflows in `.github/workflows/`:
 
-**One-time setup**, registering the trigger:
+| Workflow | Runs on | What it does |
+|---|---|---|
+| `checks.yml` | every push to `dev`, every pull request into `prod` | `flutter analyze` and `flutter test`. Releases nothing. |
+| `release.yml` | every merge into `prod` | The same checks, then builds the app, signs it and uploads it to Google Play. |
 
-```
-gcloud builds triggers create manual \
-  --name=sync-and-build \
-  --repo=<your-repo-url> --branch-pattern="^main$" \
-  --build-config=cloudbuild.yaml
-```
+`release.yml` does nothing until the repository variable `RELEASE_ENABLED` is
+`true`. Its secrets and variables, and how to release, are in
+[RELEASING.md](RELEASING.md).
 
-**Running it:**
-
-```
-gcloud builds triggers run sync-and-build --branch=main \
-  --substitutions=_GCP_PROJECT_ID=i-destiny-428904-s2
-```
-
-(or "Run trigger" in the Cloud Build console, filling in `_GCP_PROJECT_ID`)
-
-What it does, step by step:
-
-1. `require-target-project` - fails immediately if `_GCP_PROJECT_ID` is blank.
-2. `sync-infra-config` - runs `tool/generate_infra_config.sh` inside a `gcloud`-only container (no `flutterfire`/`firebase` CLI installed there). This means:
-   - If `_GCP_PROJECT_ID` **matches** the committed `firebase_options.dart` → proceeds normally, regenerates `infra_config.dart` from live state, build continues.
-   - If it **doesn't match** → the script tries to self-heal via `flutterfire configure`, hits the "not installed" check, and **fails the build**.
-3. `flutter-analyze` - `flutter analyze`.
-4. `flutter-build` - `flutter build appbundle --release`.
-
-**Important scope limit:** this pipeline is a verify-and-build pipeline for
-an *already-configured* environment, not an environment-mover. It cannot
-perform an environment move itself (case 3) - if `_GCP_PROJECT_ID` disagrees
-with what's committed, the correct response is "go run case 3 locally,
-commit the result, then re-run this pipeline," not "let the pipeline fix
-it," because anything the pipeline's `flutterfire configure` wrote would be
-discarded with the ephemeral build workspace and never reach git - the next
-build would hit the identical mismatch again, having fixed nothing durably.
-
-**Prerequisite for cross-project pipelines:** if this trigger's own GCP
-project differs from `_GCP_PROJECT_ID`'s project, the trigger's service
-account (`<project-number>@cloudbuild.gserviceaccount.com`) needs
-`roles/cloudfunctions.viewer` and Identity Toolkit admin read access
-(e.g. `roles/firebaseauth.viewer`) granted **on the target project**.
-
-**Not yet wired up:** release signing (Android keystore, iOS
-certs/provisioning) - the `flutter-build` step is a placeholder pending
-that setup.
-
-**Cost:** Cloud Build gives 2,500 free build-minutes/month per billing
-account, then $0.006/minute beyond that. A manually-triggered, occasional
-pipeline like this should comfortably stay within the free tier. See
-[cloud.google.com/build/pricing](https://cloud.google.com/build/pricing).
+**The pipeline doesn't change which environment the app uses.** It never runs
+`tool/generate_infra_config.sh`; it builds with the `infra_config.dart` and
+`firebase_options.dart` that are committed. After a bucket or sign-in client
+changes, do case 2 locally and commit. For a different GCP project, do case 3
+locally and commit.
